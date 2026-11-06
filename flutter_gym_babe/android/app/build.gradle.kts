@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.example.flutter_gym_babe"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
