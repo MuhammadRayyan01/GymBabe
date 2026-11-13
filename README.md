@@ -1,6 +1,9 @@
 # GymBabe
-Gym Babe Mobile Apps to handle a finance summary
-# Commit 
-give the commit with a one sentence message to explain the context of your commit
-# code
-using Flutter
+
+GymBabe is an admin bookkeeping app for recording gym income and expenses and reviewing profit summaries.
+
+- Flutter mobile app: `flutter_gym_babe/`
+- Laravel API: `backend/`
+- Bookkeeping schema reference: `docs/schema.sql`
+
+See [backend setup and API routes](backend/README.md) for local setup.
