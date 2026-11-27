@@ -12,6 +12,7 @@ class ApiService {
   static const _tokenKey = 'api_token';
   static const _gymIdKey = 'api_gym_id';
   static const _gymNameKey = 'api_gym_name';
+  static const _timeout = Duration(seconds : 15);
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
@@ -80,10 +81,16 @@ class ApiService {
     return (data as List).cast<Map<String, dynamic>>();
   }
 
-  Future<List<Map<String, dynamic>>> entries() async {
+  // all = false: 100 transaksi terbaru saja; all = true: ikuti semua halaman paginasi
+  Future<List<Map<String, dynamic>>> entries({bool all = false}) async {
     final id = await _requiredGymId();
-    final result = await _request('GET', '/gyms/$id/entries?per_page=100');
-    return (result['data'] as List).cast<Map<String, dynamic>>();
+    final result = <Map<String, dynamic>>[];
+    for (var page = 1, last = 1; page <= last; page++) {
+      final data = await _request('GET', '/gyms/$id/entries?per_page=100&page=$page');
+      result.addAll((data['data'] as List).cast<Map<String, dynamic>>());
+      if (all) last = data['last_page'] as int;
+    }
+    return result;
   }
 
   Future<Map<String, dynamic>> summary({DateTime? from, DateTime? to}) async {
@@ -131,16 +138,16 @@ class ApiService {
     try {
       switch (method) {
         case 'GET':
-          response = await http.get(uri, headers: headers);
+          response = await http.get(uri, headers: headers).timeout(_timeout);
           break;
         case 'POST':
-          response = await http.post(uri, headers: headers, body: jsonEncode(body ?? {}));
+          response = await http.post(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
           break;
         case 'DELETE':
-          response = await http.delete(uri, headers: headers);
+          response = await http.delete(uri, headers: headers).timeout(_timeout);
           break;
         case 'PUT':
-          response = await http.put(uri, headers: headers, body: jsonEncode(body ?? {}));
+          response = await http.put(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
           break;
         default:
           throw const ApiException('Metode API tidak didukung.');
