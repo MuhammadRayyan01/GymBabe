@@ -1,22 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:flutter_gym_babe/pages/login_page.dart';
+import 'package:flutter_gym_babe/app_shell.dart';
 
 void main() {
-  testWidgets('Login page renders without API URL field and toggles register mode', (WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(home: LoginPage(onSignedIn: () {})));
+  testWidgets('AppShell renders dashboard navigation without login or logout controls', (WidgetTester tester) async {
+    await tester.pumpWidget(const MaterialApp(home: AppShell()));
 
-    expect(find.text('Masuk ke GymBabe'), findsOneWidget);
-    expect(find.text('Alamat API'), findsNothing);
-    expect(find.text('Email'), findsOneWidget);
-    expect(find.text('Kata sandi'), findsOneWidget);
-
-    await tester.tap(find.text('Belum punya akun? Daftar'));
-    await tester.pump();
-
-    expect(find.text('Buat akun GymBabe'), findsOneWidget);
-    expect(find.text('Nama'), findsOneWidget);
-    expect(find.text('Nama gym'), findsOneWidget);
+    expect(find.text('Dashboard & Katalog'), findsOneWidget);
+    expect(find.text('Input Data'), findsOneWidget);
+    expect(find.text('Masuk ke GymBabe'), findsNothing);
+    expect(find.byIcon(Icons.logout), findsNothing);
   });
 }

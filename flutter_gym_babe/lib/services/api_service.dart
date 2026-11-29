@@ -39,6 +39,11 @@ class ApiService {
     await (await _prefs).setString(_baseKey, value.trim().replaceFirst(RegExp(r'/+$'), ''));
   }
 
+  Future<void> ensureSession() async {
+    if (await isSignedIn) return;
+    await _authenticate('/auth/auto', {'device_name': 'GymBabe PWA'});
+  }
+
   Future<void> logout() async {
     try {
       await _request('POST', '/auth/logout');
@@ -131,7 +136,7 @@ class ApiService {
   }
 
   Future<dynamic> _request(String method, String path,
-      {Map<String, dynamic>? body, bool authenticated = true}) async {
+      {Map<String, dynamic>? body, bool authenticated = true, bool retrying = false}) async {
     final prefs = await _prefs;
     final headers = <String, String>{'Accept': 'application/json'};
     if (body != null) headers['Content-Type'] = 'application/json';
@@ -171,7 +176,11 @@ class ApiService {
       await prefs.remove(_tokenKey);
       await prefs.remove(_gymIdKey);
       await prefs.remove(_gymNameKey);
-      throw const ApiException('Sesi login telah berakhir. Silakan masuk kembali.');
+      if (!retrying) {
+        await _authenticate('/auth/auto', {'device_name': 'GymBabe PWA'});
+        return _request(method, path, body: body, authenticated: authenticated, retrying: true);
+      }
+      throw const ApiException('Tidak dapat terhubung ke sesi aplikasi. Silakan coba lagi.');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       dynamic message = decoded is Map<String, dynamic> ? decoded['message'] : null;

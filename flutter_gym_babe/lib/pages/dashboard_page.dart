@@ -22,8 +22,8 @@ class _Sec {
 }
 
 class DashboardPage extends StatefulWidget {
-  final VoidCallback onLogout, onAdd;
-  const DashboardPage({super.key, required this.onLogout, required this.onAdd});
+  final VoidCallback onAdd;
+  const DashboardPage({super.key, required this.onAdd});
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -176,7 +176,6 @@ class _DashboardPageState extends State<DashboardPage> {
           backgroundColor: cBg,
           actions: [
             IconButton(onPressed: _loading ? null : _load, tooltip: 'Muat ulang', icon: const Icon(Icons.refresh)),
-            IconButton(onPressed: widget.onLogout, tooltip: 'Keluar', icon: const Icon(Icons.logout)),
             const Padding(padding: EdgeInsets.only(left: 4, right: 16), child: CircleAvatar(radius: 16, backgroundColor: cPrimary, child: Icon(Icons.person, size: 18, color: Colors.white))),
           ],
         ),

@@ -9,10 +9,53 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    public function auto(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'device_name' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        [$user, $gym] = DB::transaction(function () {
+            $gym = Gym::orderBy('id')->first();
+            $user = $gym?->admins()->orderBy('users.id')->first() ?? User::orderBy('id')->first();
+
+            if (! $user) {
+                $user = User::create([
+                    'name' => 'Owner GymBabe',
+                    'email' => 'owner@gymbabe.local',
+                    'password' => Str::random(32),
+                ]);
+            }
+
+            if (! $gym) {
+                $gym = Gym::create(['name' => (string) env('DEFAULT_GYM_NAME', 'GymBabe')]);
+            }
+
+            if (! $gym->admins()->whereKey($user->id)->exists()) {
+                $gym->admins()->attach($user->id, ['role' => 'owner']);
+            }
+
+            if ($gym->categories()->count() === 0) {
+                foreach ($this->defaultCategories() as [$direction, $name, $tracksMargin]) {
+                    $gym->categories()->create([
+                        'direction' => $direction,
+                        'name' => $name,
+                        'tracks_margin' => $tracksMargin,
+                    ]);
+                }
+            }
+
+            return [$user, $gym];
+        });
+
+        return response()->json($this->tokenResponse($user, $gym, $data['device_name'] ?? 'GymBabe Client'));
+    }
+
     public function register(Request $request): JsonResponse
     {
         $data = $request->validate([

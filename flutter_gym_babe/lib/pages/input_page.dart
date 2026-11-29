@@ -5,8 +5,7 @@ import '../services/api_service.dart';
 import '../theme.dart';
 
 class InputPage extends StatefulWidget {
-  final VoidCallback onLogout;
-  const InputPage({super.key, required this.onLogout});
+  const InputPage({super.key});
 
   @override
   State<InputPage> createState() => _InputPageState();
@@ -199,7 +198,6 @@ class _InputPageState extends State<InputPage> {
           backgroundColor: cBg,
           actions: [
             IconButton(onPressed: _loading ? null : _refresh, tooltip: 'Muat ulang', icon: const Icon(Icons.refresh)),
-            IconButton(onPressed: widget.onLogout, tooltip: 'Keluar', icon: const Icon(Icons.logout)),
           ],
         ),
         body: _loading && _summary == null

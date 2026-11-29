@@ -6,8 +6,7 @@ import 'theme.dart';
 
 // Kerangka navigasi: mobile = bottom nav, desktop (>= 850 px) = sidebar di samping
 class AppShell extends StatefulWidget {
-  final VoidCallback onLogout;
-  const AppShell({super.key, required this.onLogout});
+  const AppShell({super.key});
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -17,20 +16,12 @@ class _AppShellState extends State<AppShell> {
   int _index = 0; // 0 = Dashboard, 1 = Input Data
   static const _items = [('Dashboard & Katalog', Icons.grid_view_outlined), ('Input Data', Icons.add_circle_outline)];
 
-  Future<void> _logout() async {
-    try {
-      await ApiService.instance.logout();
-    } finally {
-      if (mounted) widget.onLogout();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     // Halaman dibuat ulang tiap pindah tab, jadi dashboard selalu memuat data terbaru
     final page = _index == 0
-        ? DashboardPage(onLogout: _logout, onAdd: () => setState(() => _index = 1))
-        : InputPage(onLogout: _logout);
+        ? DashboardPage(onAdd: () => setState(() => _index = 1))
+        : const InputPage();
 
     if (MediaQuery.sizeOf(context).width < 850) {
       return Scaffold(
