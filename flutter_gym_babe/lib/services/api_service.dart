@@ -12,14 +12,17 @@ class ApiService {
   static const _tokenKey = 'api_token';
   static const _gymIdKey = 'api_gym_id';
   static const _gymNameKey = 'api_gym_name';
-  static const _timeout = Duration(seconds : 15);
+  static const _defaultApiUrl = String.fromEnvironment('API_BASE_URL');
+  static const _timeout = Duration(seconds: 45);
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
   Future<String> get baseUrl async {
     final prefs = await _prefs;
-    return (prefs.getString(_baseKey) ??
-            (kIsWeb ? 'http://127.0.0.1:8000/api' : 'http://10.0.2.2:8000/api'))
+    final fallback = _defaultApiUrl.isNotEmpty
+        ? _defaultApiUrl
+        : (kIsWeb ? 'http://127.0.0.1:8000/api' : 'http://10.0.2.2:8000/api');
+    return (prefs.getString(_baseKey) ?? fallback)
         .replaceFirst(RegExp(r'/+$'), '');
   }
 

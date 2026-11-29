@@ -1,9 +1,5 @@
 -- GymBabe bookkeeping schema reference (PostgreSQL).
-<<<<<<< HEAD
-=======
 
-
->>>>>>> a421d53c78acd20e724ee353d411dfd9978be68d
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE TABLE gyms (
