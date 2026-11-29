@@ -18,10 +18,11 @@ class ApiService {
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
   Future<String> get baseUrl async {
+    if (_defaultApiUrl.isNotEmpty) {
+      return _defaultApiUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+    }
     final prefs = await _prefs;
-    final fallback = _defaultApiUrl.isNotEmpty
-        ? _defaultApiUrl
-        : (kIsWeb ? 'http://127.0.0.1:8000/api' : 'http://10.0.2.2:8000/api');
+    final fallback = kIsWeb ? 'http://127.0.0.1:8000/api' : 'http://10.0.2.2:8000/api';
     return (prefs.getString(_baseKey) ?? fallback)
         .replaceFirst(RegExp(r'/+$'), '');
   }
@@ -165,6 +166,12 @@ class ApiService {
       decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
     } catch (_) {
       throw ApiException('Server mengembalikan respons yang tidak valid (${response.statusCode}).');
+    }
+    if (response.statusCode == 401 && authenticated) {
+      await prefs.remove(_tokenKey);
+      await prefs.remove(_gymIdKey);
+      await prefs.remove(_gymNameKey);
+      throw const ApiException('Sesi login telah berakhir. Silakan masuk kembali.');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       dynamic message = decoded is Map<String, dynamic> ? decoded['message'] : null;

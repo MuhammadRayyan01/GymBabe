@@ -20,7 +20,7 @@ class MyApp extends StatelessWidget {
       scaffoldBackgroundColor: cBg,
     );
     return MaterialApp(
-      title: 'Terra Gym Management',
+      title: 'GymBabe Management',
       debugShowCheckedModeBanner: false,
       theme: base.copyWith(textTheme: GoogleFonts.nunitoSansTextTheme(base.textTheme)),
       home: const AppGate(),

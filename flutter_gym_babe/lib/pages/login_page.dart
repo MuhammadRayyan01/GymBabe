@@ -11,24 +11,17 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
-  final _base = TextEditingController();
   final _name = TextEditingController();
   final _gym = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _register = false;
+  bool _obscurePassword = true;
   bool _busy = false;
   String? _error;
 
   @override
-  void initState() {
-    super.initState();
-    ApiService.instance.baseUrl.then((value) => _base.text = value);
-  }
-
-  @override
   void dispose() {
-    _base.dispose();
     _name.dispose();
     _gym.dispose();
     _email.dispose();
@@ -38,16 +31,23 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      await ApiService.instance.setBaseUrl(_base.text);
       if (_register) {
         await ApiService.instance.register(
-          name: _name.text.trim(), email: _email.text.trim(),
-          password: _password.text, gymName: _gym.text.trim(),
+          name: _name.text.trim(),
+          email: _email.text.trim(),
+          password: _password.text,
+          gymName: _gym.text.trim(),
         );
       } else {
-        await ApiService.instance.login(email: _email.text.trim(), password: _password.text);
+        await ApiService.instance.login(
+          email: _email.text.trim(),
+          password: _password.text,
+        );
       }
       if (mounted) widget.onSignedIn();
     } catch (e) {
@@ -57,8 +57,9 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  InputDecoration _decoration(String label) => InputDecoration(
+  InputDecoration _decoration(String label, {Widget? suffixIcon}) => InputDecoration(
         labelText: label,
+        suffixIcon: suffixIcon,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       );
 
@@ -79,28 +80,57 @@ class _LoginPageState extends State<LoginPage> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       const Icon(Icons.fitness_center, size: 40, color: Color(0xFF4A7C59)),
                       const SizedBox(height: 12),
-                      Text(_register ? 'Buat akun GymBabe' : 'Masuk ke GymBabe',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 20),
-                      TextFormField(
-                        controller: _base,
-                        decoration: _decoration('Alamat API'),
-                        keyboardType: TextInputType.url,
-                        validator: (v) => (v == null || Uri.tryParse(v)?.host.isEmpty != false)
-                            ? 'Masukkan URL API, misalnya http://192.168.1.5:8000/api'
-                            : null,
+                      Text(
+                        _register ? 'Buat akun GymBabe' : 'Masuk ke GymBabe',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 20),
                       if (_register) ...[
-                        TextFormField(controller: _name, decoration: _decoration('Nama'), validator: _required),
+                        TextFormField(
+                          controller: _name,
+                          decoration: _decoration('Nama'),
+                          textInputAction: TextInputAction.next,
+                          validator: _required,
+                        ),
                         const SizedBox(height: 12),
-                        TextFormField(controller: _gym, decoration: _decoration('Nama gym'), validator: _required),
+                        TextFormField(
+                          controller: _gym,
+                          decoration: _decoration('Nama gym'),
+                          textInputAction: TextInputAction.next,
+                          validator: _required,
+                        ),
                         const SizedBox(height: 12),
                       ],
-                      TextFormField(controller: _email, decoration: _decoration('Email'), keyboardType: TextInputType.emailAddress, validator: _required),
+                      TextFormField(
+                        controller: _email,
+                        decoration: _decoration('Email'),
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return 'Wajib diisi';
+                          if (!v.contains('@') || !v.contains('.')) return 'Format email tidak valid';
+                          return null;
+                        },
+                      ),
                       const SizedBox(height: 12),
-                      TextFormField(controller: _password, decoration: _decoration('Kata sandi'), obscureText: true, validator: (v) => (v == null || v.length < 8) ? 'Minimal 8 karakter' : null),
+                      TextFormField(
+                        controller: _password,
+                        decoration: _decoration(
+                          'Kata sandi',
+                          suffixIcon: IconButton(
+                            tooltip: _obscurePassword ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi',
+                            icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                            onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                          ),
+                        ),
+                        obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.done,
+                        onFieldSubmitted: (_) {
+                          if (!_busy) _submit();
+                        },
+                        validator: (v) => (v == null || v.length < 8) ? 'Minimal 8 karakter' : null,
+                      ),
                       if (_error != null) ...[
                         const SizedBox(height: 12),
                         Text(_error!, style: const TextStyle(color: Colors.red)),
@@ -113,7 +143,12 @@ class _LoginPageState extends State<LoginPage> {
                             : Text(_register ? 'Daftar' : 'Masuk'),
                       ),
                       TextButton(
-                        onPressed: _busy ? null : () => setState(() { _register = !_register; _error = null; }),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                  _register = !_register;
+                                  _error = null;
+                                }),
                         child: Text(_register ? 'Sudah punya akun? Masuk' : 'Belum punya akun? Daftar'),
                       ),
                     ]),

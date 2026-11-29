@@ -40,14 +40,13 @@ jobs:
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
-          if [ -n "$API_BASE_URL" ]; then
-            flutter build web --release \
-              --base-href "/${{ github.event.repository.name }}/" \
-              --dart-define="API_BASE_URL=${API_BASE_URL}"
-          else
-            flutter build web --release \
-              --base-href "/${{ github.event.repository.name }}/"
+          if [ -z "$API_BASE_URL" ]; then
+            echo "::error::Repository Variable API_BASE_URL belum diisi! Buka Settings -> Secrets and variables -> Actions -> Variables lalu tambahkan API_BASE_URL (contoh: https://domain-railway-anda/api)."
+            exit 1
           fi
+          flutter build web --release \
+            --base-href "/${{ github.event.repository.name }}/" \
+            --dart-define="API_BASE_URL=${API_BASE_URL}"
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

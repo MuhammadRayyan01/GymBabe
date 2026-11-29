@@ -21,6 +21,7 @@ class _InputPageState extends State<InputPage> {
   final _unitCost = TextEditingController();
   String _direction = 'income';
   String _paymentMethod = 'cash';
+  DateTime _occurredAt = DateTime.now();
   int? _categoryId;
   List<Map<String, dynamic>> _categories = [];
   List<Map<String, dynamic>> _entries = [];
@@ -111,7 +112,7 @@ class _InputPageState extends State<InputPage> {
       'direction': _direction,
       'category_id': category['id'],
       'amount': amount,
-      'occurred_at': DateTime.now().toIso8601String(),
+      'occurred_at': _occurredAt.toIso8601String(),
       'payment_method': _paymentMethod,
       'description': _description.text.trim(),
       'reference': null,
@@ -135,6 +136,7 @@ class _InputPageState extends State<InputPage> {
       _itemName.clear();
       _quantity.text = '1';
       _unitCost.clear();
+      _occurredAt = DateTime.now();
       await _refresh();
       _message('Entri tersimpan ke database.');
     } catch (e) {
@@ -144,7 +146,38 @@ class _InputPageState extends State<InputPage> {
     }
   }
 
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _occurredAt,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (picked != null && mounted) {
+      final now = DateTime.now();
+      setState(() {
+        _occurredAt = DateTime(picked.year, picked.month, picked.day, now.hour, now.minute);
+      });
+    }
+  }
+
   Future<void> _voidEntry(Map<String, dynamic> entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Batalkan transaksi?'),
+        content: Text('Transaksi "${entry['description']}" senilai ${money(entry['amount'])} akan dibatalkan dan tidak dihitung di laporan.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Tidak')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB45345)),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Ya, batalkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
     try {
       await ApiService.instance.voidEntry('${entry['id']}');
       await _refresh();
@@ -249,7 +282,8 @@ class _InputPageState extends State<InputPage> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<int>(
-                value: _categoryId,
+                key: ValueKey('cat_${_direction}_${_availableCategories.length}'),
+                initialValue: _categoryId,
                 decoration: const InputDecoration(labelText: 'Kategori', border: OutlineInputBorder()),
                 items: [for (final category in _availableCategories) DropdownMenuItem(value: category['id'] as int, child: Text('${category['name']}'))],
                 onChanged: (value) => setState(() => _categoryId = value),
@@ -273,7 +307,7 @@ class _InputPageState extends State<InputPage> {
               ],
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: _paymentMethod,
+                initialValue: _paymentMethod,
                 decoration: const InputDecoration(labelText: 'Metode pembayaran', border: OutlineInputBorder()),
                 items: const [
                   DropdownMenuItem(value: 'cash', child: Text('Tunai')),
@@ -282,6 +316,19 @@ class _InputPageState extends State<InputPage> {
                   DropdownMenuItem(value: 'other', child: Text('Lainnya')),
                 ],
                 onChanged: (value) => setState(() => _paymentMethod = value ?? 'cash'),
+              ),
+              const SizedBox(height: 12),
+              InkWell(
+                onTap: _pickDate,
+                borderRadius: BorderRadius.circular(4),
+                child: InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'Tanggal transaksi',
+                    border: OutlineInputBorder(),
+                    suffixIcon: Icon(Icons.calendar_today_outlined),
+                  ),
+                  child: Text(shortDate(_occurredAt.toIso8601String())),
+                ),
               ),
               const SizedBox(height: 12),
               TextFormField(controller: _description, decoration: const InputDecoration(labelText: 'Keterangan', border: OutlineInputBorder()), maxLines: 2, validator: (value) => value == null || value.trim().isEmpty ? 'Keterangan wajib diisi' : null),

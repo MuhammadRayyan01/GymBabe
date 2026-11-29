@@ -97,6 +97,21 @@ class _DashboardPageState extends State<DashboardPage> {
 
   int _sum(List<Map<String, dynamic>> rows) => rows.fold(0, (s, e) => s + (int.tryParse('${e['amount']}') ?? 0));
 
+  int _grossProfit(List<Map<String, dynamic>> rows) => rows.fold<double>(
+        0,
+        (s, e) =>
+            s +
+            ((e['items'] as List?) ?? const []).fold<double>(
+              0,
+              (t, i) {
+                final q = double.tryParse('${i['quantity']}') ?? 0;
+                final rev = double.tryParse('${i['unit_revenue']}') ?? 0;
+                final cost = double.tryParse('${i['unit_cost']}') ?? 0;
+                return t + q * (rev - cost);
+              },
+            ),
+      ).round();
+
   String _qty(List<Map<String, dynamic>> rows) {
     final n = rows.fold<double>(0, (s, e) => s + ((e['items'] as List?) ?? const []).fold<double>(0, (t, i) => t + (double.tryParse('${i['quantity']}') ?? 0)));
     return n == n.roundToDouble() ? '${n.round()}' : n.toStringAsFixed(2);
@@ -135,14 +150,18 @@ class _DashboardPageState extends State<DashboardPage> {
     final m = _rowsOf('membership'), b = _rowsOf('barang'), x = _rowsOf('pengeluaran');
     final spark = _buckets(0).edges;
     // Bulan ini / semua bulan memakai ringkasan API, minggu & hari ini dihitung dari transaksi
-    String nominal(String key, List<Map<String, dynamic>> rows, String apiKey) {
+    String nominal(String key, List<Map<String, dynamic>> rows, String apiKey, {bool useProfit = false}) {
       final p = _period[key]!;
-      return p == 0 ? money(_month[apiKey]) : p == 3 ? money(_total[apiKey]) : money(_sum(rows));
+      return p == 0
+          ? money(_month[apiKey])
+          : p == 3
+              ? money(_total[apiKey])
+              : money(useProfit ? _grossProfit(rows) : _sum(rows));
     }
 
     return [
       _Sec('membership', 'MEMBERSHIP AKTIF', 'Tabel Informasi Membership', Icons.badge_outlined, cPrimary, const Color(0xFFE3EDE5), money(_sum(m)), 'Jumlah Membership: ${m.length}', 'Total Pendapatan Terdata', money(_sum(m)), m, _series('membership', spark)),
-      _Sec('barang', 'KEUNTUNGAN BARANG & SUPLEMEN', 'Tabel Informasi Barang & Suplemen Didagangkan', Icons.storefront_outlined, cTertiary, const Color(0xFFF5ECE0), nominal('barang', b, 'product_gross_profit'), 'Jumlah Barang Terjual: ${_qty(b)}', 'Total Penjualan Terdata', money(_sum(b)), b, _series('barang', spark)),
+      _Sec('barang', 'KEUNTUNGAN BARANG & SUPLEMEN', 'Tabel Informasi Barang & Suplemen Didagangkan', Icons.storefront_outlined, cTertiary, const Color(0xFFF5ECE0), nominal('barang', b, 'product_gross_profit', useProfit: true), 'Jumlah Barang Terjual: ${_qty(b)}', 'Total Penjualan Terdata', money(_sum(b)), b, _series('barang', spark)),
       _Sec('pengeluaran', 'TOTAL PENGELUARAN', 'Tabel Informasi Pengeluaran', Icons.north_east, cExpense, const Color(0xFFF6E3DF), nominal('pengeluaran', x, 'total_expenses'), 'Jumlah Pengeluaran: ${x.length}', 'Total Pengeluaran Terdata', money(_sum(x)), x, _series('pengeluaran', spark)),
     ];
   }
@@ -388,8 +407,6 @@ class _DashboardPageState extends State<DashboardPage> {
             decoration: BoxDecoration(color: s.tint, borderRadius: BorderRadius.circular(20), border: Border.all(color: s.color.withAlpha(50))),
             child: Text('${s.rows.length} Transaksi', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: s.color)),
           ),
-          const Spacer(),
-          const Icon(Icons.chevron_right, color: cSub),
         ]),
       ),
       const Divider(height: 1, color: cLine),

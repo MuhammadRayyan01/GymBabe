@@ -63,7 +63,7 @@ class _AppShellState extends State<AppShell> {
                 ),
                 const SizedBox(width: 12),
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Terra Gym', style: headline(16)),
+                  Text('GymBabe', style: headline(16)),
                   const Text('Management', style: TextStyle(fontSize: 12, color: cSub)),
                 ]),
               ]),
