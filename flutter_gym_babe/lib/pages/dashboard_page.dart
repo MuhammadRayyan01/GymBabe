@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../services/api_service.dart';
+import '../services/local_store.dart';
 import '../theme.dart';
+import '../widgets/entry_detail_dialog.dart';
 
 const _maxRows = 10; // jumlah baris terbaru yang ditampilkan per tabel
 const _target = 0.0; // target pendapatan per titik grafik (0 = garis target disembunyikan)
@@ -50,9 +51,9 @@ class _DashboardPageState extends State<DashboardPage> {
     });
     try {
       final r = await Future.wait([
-        ApiService.instance.entries(all: true),
-        ApiService.instance.summary(), // bulan ini
-        ApiService.instance.summary(from: DateTime(2000)), // semua bulan
+        LocalStore.instance.entries(all: true),
+        LocalStore.instance.summary(), // bulan ini
+        LocalStore.instance.summary(from: DateTime(2000)), // semua bulan
       ]);
       if (!mounted) return;
       setState(() {
@@ -248,9 +249,9 @@ class _DashboardPageState extends State<DashboardPage> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(color: _cStrip, borderRadius: BorderRadius.circular(20), border: Border.all(color: cLine)),
         child: const Row(mainAxisSize: MainAxisSize.min, children: [
-          CircleAvatar(radius: 4, backgroundColor: cPrimary),
-          SizedBox(width: 8),
-          Text('Live Sync Aktif', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cText)),
+          Icon(Icons.offline_pin_outlined, size: 15, color: cPrimary),
+          SizedBox(width: 6),
+          Text('Mode Offline Aktif', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cText)),
         ]),
       );
 
@@ -263,7 +264,8 @@ class _DashboardPageState extends State<DashboardPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 Container(width: 44, height: 44, decoration: BoxDecoration(color: s.tint, borderRadius: BorderRadius.circular(10), border: Border.all(color: s.color.withAlpha(50))), child: Icon(s.icon, color: s.color)),
-                _periodButton(s),
+                const SizedBox(width: 8),
+                Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: _periodButton(s))),
               ]),
               const SizedBox(height: 20),
               Text(s.card, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1, color: cSub)),
@@ -418,30 +420,36 @@ class _DashboardPageState extends State<DashboardPage> {
             child: ConstrainedBox(
               constraints: BoxConstraints(minWidth: c.maxWidth),
               child: DataTable(
+                showCheckboxColumn: false,
                 headingRowHeight: 38,
                 dataRowMinHeight: 44,
-                dataRowMaxHeight: 56,
-                columnSpacing: 24,
+                dataRowMaxHeight: 58,
+                columnSpacing: 20,
                 horizontalMargin: 16,
                 headingRowColor: const WidgetStatePropertyAll(_cStrip),
                 headingTextStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .8, color: cText),
                 dataTextStyle: const TextStyle(fontSize: 13, color: cText),
-                columns: const [
-                  DataColumn(label: Text('JENIS')),
-                  DataColumn(label: Text('KATEGORI')),
-                  DataColumn(label: Text('JUMLAH'), numeric: true),
-                  DataColumn(label: Text('METODE')),
-                  DataColumn(label: Text('KETERANGAN')),
+                columns: [
+                  const DataColumn(label: Text('JENIS')),
+                  DataColumn(label: Text(s.key == 'barang' ? 'PRODUK / KATEGORI' : 'KATEGORI')),
+                  const DataColumn(label: Text('JUMLAH'), numeric: true),
+                  const DataColumn(label: Text('METODE')),
+                  const DataColumn(label: Text('WAKTU DIINPUT')),
+                  const DataColumn(label: Text('KETERANGAN')),
                 ],
                 rows: [
                   for (final e in shown)
-                    DataRow(cells: [
-                      DataCell(_jenis(e['direction'] == 'income')),
-                      DataCell(Text('${(e['category'] as Map?)?['name'] ?? ''}')),
-                      DataCell(Text(money(e['amount']), style: const TextStyle(fontWeight: FontWeight.w700))),
-                      DataCell(Text(methodLabel[e['payment_method']] ?? '${e['payment_method']}', style: const TextStyle(color: cSub))),
-                      DataCell(ConstrainedBox(constraints: const BoxConstraints(maxWidth: 220), child: Text('${e['description']}', overflow: TextOverflow.ellipsis, style: const TextStyle(color: cSub)))),
-                    ]),
+                    DataRow(
+                      onSelectChanged: (_) => showEntryDetailDialog(context, e),
+                      cells: [
+                        DataCell(_jenis(e['direction'] == 'income')),
+                        DataCell(_categoryCell(e)),
+                        DataCell(Text(money(e['amount']), style: const TextStyle(fontWeight: FontWeight.w700))),
+                        DataCell(Text(methodLabel[e['payment_method']] ?? '${e['payment_method']}', style: const TextStyle(color: cSub))),
+                        DataCell(_inputTimeCell(e)),
+                        DataCell(ConstrainedBox(constraints: const BoxConstraints(maxWidth: 200), child: Text('${e['description']}', overflow: TextOverflow.ellipsis, style: const TextStyle(color: cSub)))),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -463,6 +471,32 @@ class _DashboardPageState extends State<DashboardPage> {
     ]));
   }
 
+  Widget _categoryCell(Map<String, dynamic> e) {
+    final catName = '${(e['category'] as Map?)?['name'] ?? ''}';
+    final itemText = entryItemSummary(e);
+    if (itemText.isEmpty) return Text(catName);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(itemText, style: const TextStyle(fontWeight: FontWeight.w600, color: cText)),
+        Text(catName, style: const TextStyle(fontSize: 11, color: cSub)),
+      ],
+    );
+  }
+
+  Widget _inputTimeCell(Map<String, dynamic> e) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.schedule, size: 14, color: cPrimary),
+          const SizedBox(width: 5),
+          Text(
+            shortDateTime(entryCreatedAt(e)),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cText),
+          ),
+        ],
+      );
+
   Widget _jenis(bool income) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(color: income ? const Color(0xFFE3EDE5) : const Color(0xFFF6E3DF), borderRadius: BorderRadius.circular(20)),
@@ -472,8 +506,8 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _errorCard(String message) => Card(
         color: const Color(0xFFFFE8E5),
         child: ListTile(
-          leading: const Icon(Icons.cloud_off_outlined, color: Color(0xFF9E3329)),
-          title: const Text('Tidak dapat memuat data dari API'),
+          leading: const Icon(Icons.error_outline, color: Color(0xFF9E3329)),
+          title: const Text('Tidak dapat memuat data lokal'),
           subtitle: Text(message),
           trailing: TextButton(onPressed: _load, child: const Text('Coba lagi')),
         ),

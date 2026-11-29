@@ -1,0 +1,452 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+class LocalStore {
+  LocalStore._();
+  static final LocalStore instance = LocalStore._();
+
+  static const _categoriesKey = 'gymbabe_v1_categories';
+  static const _entriesKey = 'gymbabe_v1_entries';
+  static const _gymNameKey = 'gymbabe_v1_gym_name';
+  static const _lastBackupKey = 'gymbabe_v1_last_backup_at';
+
+  int _seq = 0;
+
+  static const List<Map<String, dynamic>> defaultCategories = [
+    {'id': 1, 'direction': 'income', 'name': 'Membership', 'tracks_margin': false},
+    {'id': 2, 'direction': 'income', 'name': 'Penjualan Barang', 'tracks_margin': true},
+    {'id': 3, 'direction': 'income', 'name': 'Pemasukan Lain', 'tracks_margin': false},
+    {'id': 4, 'direction': 'expense', 'name': 'Sewa', 'tracks_margin': false},
+    {'id': 5, 'direction': 'expense', 'name': 'Gaji', 'tracks_margin': false},
+    {'id': 6, 'direction': 'expense', 'name': 'Utilitas', 'tracks_margin': false},
+    {'id': 7, 'direction': 'expense', 'name': 'Peralatan', 'tracks_margin': false},
+    {'id': 8, 'direction': 'expense', 'name': 'Persediaan', 'tracks_margin': false},
+    {'id': 9, 'direction': 'expense', 'name': 'Pemasaran', 'tracks_margin': false},
+    {'id': 10, 'direction': 'expense', 'name': 'Pengeluaran Lain', 'tracks_margin': false},
+  ];
+
+  Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
+
+  Future<String> get gymName async => (await _prefs).getString(_gymNameKey) ?? 'GymBabe';
+
+  Future<String?> get lastBackupAt async => (await _prefs).getString(_lastBackupKey);
+
+  Future<void> markBackupNow() async {
+    await (await _prefs).setString(_lastBackupKey, DateTime.now().toIso8601String());
+  }
+
+  Future<List<Map<String, dynamic>>> categories() async {
+    final prefs = await _prefs;
+    final raw = prefs.getString(_categoriesKey);
+    if (raw == null || raw.isEmpty) {
+      final seeded = [for (final c in defaultCategories) Map<String, dynamic>.from(c)];
+      await prefs.setString(_categoriesKey, jsonEncode(seeded));
+      return seeded;
+    }
+    try {
+      final decoded = jsonDecode(raw) as List;
+      final list = decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (list.isEmpty) {
+        final seeded = [for (final c in defaultCategories) Map<String, dynamic>.from(c)];
+        await prefs.setString(_categoriesKey, jsonEncode(seeded));
+        return seeded;
+      }
+      return list;
+    } catch (_) {
+      final seeded = [for (final c in defaultCategories) Map<String, dynamic>.from(c)];
+      await prefs.setString(_categoriesKey, jsonEncode(seeded));
+      return seeded;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _rawEntries() async {
+    final prefs = await _prefs;
+    final raw = prefs.getString(_entriesKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw) as List;
+      return decoded.map((e) => _deepCopyEntry(Map<String, dynamic>.from(e as Map))).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _saveEntries(List<Map<String, dynamic>> entries) async {
+    await (await _prefs).setString(_entriesKey, jsonEncode(entries));
+  }
+
+  Future<List<Map<String, dynamic>>> entries({bool all = false, bool includeVoid = false}) async {
+    final cats = await categories();
+    final catById = {for (final c in cats) c['id']: c};
+    final raw = await _rawEntries();
+
+    final list = <Map<String, dynamic>>[];
+    for (final e in raw) {
+      final status = (e['status'] ?? 'posted').toString();
+      if (!includeVoid && status != 'posted') continue;
+      final copy = _deepCopyEntry(e);
+      final cat = catById[copy['category_id']];
+      if (cat != null) {
+        copy['category'] = Map<String, dynamic>.from(cat);
+      } else if (copy['category'] is! Map) {
+        copy['category'] = {
+          'id': copy['category_id'],
+          'direction': copy['direction'],
+          'name': 'Lainnya',
+          'tracks_margin': false,
+        };
+      }
+      copy['created_at'] ??= copy['occurred_at'];
+      list.add(copy);
+    }
+
+    list.sort((a, b) {
+      final da = DateTime.tryParse('${a['occurred_at']}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final db = DateTime.tryParse('${b['occurred_at']}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final cmp = db.compareTo(da);
+      if (cmp != 0) return cmp;
+      final ca = DateTime.tryParse('${a['created_at']}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final cb = DateTime.tryParse('${b['created_at']}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return cb.compareTo(ca);
+    });
+
+    if (!all && list.length > 100) {
+      return list.sublist(0, 100);
+    }
+    return list;
+  }
+
+  Future<Map<String, dynamic>> summary({DateTime? from, DateTime? to}) async {
+    final now = DateTime.now();
+    final startDate = from ?? DateTime(now.year, now.month, 1);
+    final endDate = to ?? now;
+    final start = DateTime(startDate.year, startDate.month, startDate.day, 0, 0, 0);
+    final end = DateTime(endDate.year, endDate.month, endDate.day, 23, 59, 59, 999);
+
+    final allPosted = await entries(all: true);
+    int income = 0;
+    int expenses = 0;
+    int incomeWithoutItems = 0;
+    double grossProfit = 0;
+
+    for (final e in allPosted) {
+      final dt = DateTime.tryParse('${e['occurred_at']}')?.toLocal();
+      if (dt == null || dt.isBefore(start) || dt.isAfter(end)) continue;
+
+      final amount = _toInt(e['amount']);
+      final direction = e['direction']?.toString() ?? 'income';
+      final items = (e['items'] as List?) ?? const [];
+
+      if (direction == 'income') {
+        income += amount;
+        if (items.isEmpty) {
+          incomeWithoutItems += amount;
+        } else {
+          for (final item in items) {
+            if (item is Map) {
+              final qty = _toDouble(item['quantity']);
+              final rev = _toDouble(item['unit_revenue']);
+              final cost = _toDouble(item['unit_cost']);
+              grossProfit += qty * (rev - cost);
+            }
+          }
+        }
+      } else {
+        expenses += amount;
+      }
+    }
+
+    final roundedGrossProfit = grossProfit.round();
+    return {
+      'period': {'from': _dateOnly(start), 'to': _dateOnly(end)},
+      'total_income': income,
+      'total_expenses': expenses,
+      'cash_net': income - expenses,
+      'product_gross_profit': roundedGrossProfit,
+      'estimated_profit': incomeWithoutItems + roundedGrossProfit - expenses,
+    };
+  }
+
+  Future<Map<String, dynamic>> createEntry(Map<String, dynamic> payload, {DateTime? nowOverride}) async {
+    final now = nowOverride ?? DateTime.now();
+    final cats = await categories();
+    final catId = _toInt(payload['category_id']);
+    final cat = cats.firstWhere(
+      (c) => _toInt(c['id']) == catId,
+      orElse: () => throw const StoreException('Kategori tidak ditemukan.'),
+    );
+
+    final amount = _toInt(payload['amount']);
+    if (amount < 1) {
+      throw const StoreException('Jumlah transaksi harus lebih dari 0.');
+    }
+
+    final description = (payload['description'] ?? '').toString().trim();
+    if (description.isEmpty) {
+      throw const StoreException('Keterangan transaksi wajib diisi.');
+    }
+
+    final occurredAt = (payload['occurred_at'] ?? now.toIso8601String()).toString();
+    final createdAt = now.toIso8601String();
+    final direction = (payload['direction'] ?? cat['direction']).toString();
+    final paymentMethod = (payload['payment_method'] ?? 'cash').toString();
+
+    final itemsRaw = (payload['items'] as List?) ?? const [];
+    final items = <Map<String, dynamic>>[
+      for (final item in itemsRaw)
+        if (item is Map)
+          {
+            'item_name': (item['item_name'] ?? '').toString().trim(),
+            'quantity': _toDouble(item['quantity']),
+            'unit_revenue': _toInt(item['unit_revenue']),
+            'unit_cost': _toInt(item['unit_cost']),
+          },
+    ];
+
+    _seq++;
+    final entry = <String, dynamic>{
+      'id': 'E-${now.microsecondsSinceEpoch}-$_seq',
+      'direction': direction,
+      'category_id': cat['id'],
+      'category': Map<String, dynamic>.from(cat),
+      'amount': amount,
+      'occurred_at': occurredAt,
+      'created_at': createdAt,
+      'payment_method': paymentMethod,
+      'description': description,
+      'reference': payload['reference'],
+      'status': 'posted',
+      'items': items,
+    };
+
+    final all = await _rawEntries();
+    all.insert(0, entry);
+    await _saveEntries(all);
+    return _deepCopyEntry(entry);
+  }
+
+  Future<void> voidEntry(String entryId) async {
+    final all = await _rawEntries();
+    var found = false;
+    final nowIso = DateTime.now().toIso8601String();
+    for (final e in all) {
+      if ('${e['id']}' == entryId) {
+        e['status'] = 'void';
+        e['voided_at'] = nowIso;
+        found = true;
+        break;
+      }
+    }
+    if (!found) throw const StoreException('Transaksi tidak ditemukan.');
+    await _saveEntries(all);
+  }
+
+  Future<Map<String, dynamic>> exportSnapshot() async {
+    final cats = await categories();
+    final allEntries = await entries(all: true, includeVoid: true);
+    return {
+      'app': 'GymBabe',
+      'schema_version': 1,
+      'exported_at': DateTime.now().toIso8601String(),
+      'gym_name': await gymName,
+      'categories': cats,
+      'entries': allEntries,
+    };
+  }
+
+  Future<({int added, int skipped, int total})> importData({
+    required List<Map<String, dynamic>> incomingEntries,
+    List<Map<String, dynamic>>? incomingCategories,
+    required bool replace,
+  }) async {
+    final prefs = await _prefs;
+    List<Map<String, dynamic>> cats;
+
+    if (replace && incomingCategories != null && incomingCategories.isNotEmpty) {
+      cats = [for (final c in incomingCategories) Map<String, dynamic>.from(c)];
+      await prefs.setString(_categoriesKey, jsonEncode(cats));
+    } else {
+      cats = await categories();
+      if (incomingCategories != null) {
+        var maxId = cats.fold<int>(0, (m, c) => _toInt(c['id']) > m ? _toInt(c['id']) : m);
+        for (final ic in incomingCategories) {
+          final name = (ic['name'] ?? '').toString().trim();
+          final dir = (ic['direction'] ?? 'income').toString().trim();
+          if (name.isEmpty) continue;
+          final exists = cats.any((c) =>
+              c['direction'] == dir &&
+              c['name'].toString().toLowerCase() == name.toLowerCase());
+          if (!exists) {
+            maxId++;
+            cats.add({
+              'id': maxId,
+              'direction': dir,
+              'name': name,
+              'tracks_margin': ic['tracks_margin'] == true,
+            });
+          }
+        }
+        await prefs.setString(_categoriesKey, jsonEncode(cats));
+      }
+    }
+
+    final existing = replace ? <Map<String, dynamic>>[] : await _rawEntries();
+    final existingIds = {for (final e in existing) '${e['id']}'};
+
+    var added = 0;
+    var skipped = 0;
+    final nowIso = DateTime.now().toIso8601String();
+
+    for (final raw in incomingEntries) {
+      final rawId = (raw['id'] ?? '').toString().trim();
+      final id = rawId.isNotEmpty ? rawId : 'IMP-${DateTime.now().microsecondsSinceEpoch}-${++_seq}';
+      if (!replace && existingIds.contains(id)) {
+        skipped++;
+        continue;
+      }
+
+      final direction = (raw['direction'] ?? 'income').toString() == 'expense' ? 'expense' : 'income';
+      final cat = _resolveCategory(cats, raw, direction);
+      final amount = _toInt(raw['amount']);
+      if (amount < 1) {
+        skipped++;
+        continue;
+      }
+
+      final occurredAt = _validIso(raw['occurred_at']) ?? nowIso;
+      final createdAt = _validIso(raw['created_at']) ?? occurredAt;
+      final method = _validMethod(raw['payment_method']);
+      final description = (raw['description'] ?? '-').toString().trim();
+      final status = (raw['status'] ?? 'posted').toString() == 'void' ? 'void' : 'posted';
+
+      final items = <Map<String, dynamic>>[];
+      if (raw['items'] is List) {
+        for (final item in (raw['items'] as List)) {
+          if (item is Map) {
+            final itemName = (item['item_name'] ?? '').toString().trim();
+            final qty = _toDouble(item['quantity']);
+            if (itemName.isNotEmpty && qty > 0) {
+              items.add({
+                'item_name': itemName,
+                'quantity': qty,
+                'unit_revenue': _toInt(item['unit_revenue']),
+                'unit_cost': _toInt(item['unit_cost']),
+              });
+            }
+          }
+        }
+      }
+
+      existing.add({
+        'id': id,
+        'direction': direction,
+        'category_id': cat['id'],
+        'category': Map<String, dynamic>.from(cat),
+        'amount': amount,
+        'occurred_at': occurredAt,
+        'created_at': createdAt,
+        'payment_method': method,
+        'description': description.isEmpty ? '-' : description,
+        'reference': raw['reference'],
+        'status': status,
+        'items': items,
+      });
+      existingIds.add(id);
+      added++;
+    }
+
+    await _saveEntries(existing);
+    final activeCount = existing.where((e) => (e['status'] ?? 'posted') == 'posted').length;
+    return (added: added, skipped: skipped, total: activeCount);
+  }
+
+  Map<String, dynamic> _resolveCategory(
+    List<Map<String, dynamic>> cats,
+    Map<String, dynamic> raw,
+    String direction,
+  ) {
+    final catName = (raw['category_name'] ??
+            (raw['category'] is Map ? (raw['category'] as Map)['name'] : null) ??
+            '')
+        .toString()
+        .trim();
+    if (catName.isNotEmpty) {
+      for (final c in cats) {
+        if (c['direction'] == direction &&
+            c['name'].toString().toLowerCase() == catName.toLowerCase()) {
+          return c;
+        }
+      }
+    }
+    final catId = _toInt(raw['category_id']);
+    if (catId > 0) {
+      for (final c in cats) {
+        if (_toInt(c['id']) == catId && c['direction'] == direction) {
+          return c;
+        }
+      }
+    }
+    return cats.firstWhere(
+      (c) => c['direction'] == direction,
+      orElse: () => cats.first,
+    );
+  }
+
+  Map<String, dynamic> _deepCopyEntry(Map<String, dynamic> e) {
+    final copy = Map<String, dynamic>.from(e);
+    if (copy['category'] is Map) {
+      copy['category'] = Map<String, dynamic>.from(copy['category'] as Map);
+    }
+    if (copy['items'] is List) {
+      copy['items'] = [
+        for (final i in (copy['items'] as List))
+          if (i is Map) Map<String, dynamic>.from(i),
+      ];
+    } else {
+      copy['items'] = <Map<String, dynamic>>[];
+    }
+    return copy;
+  }
+
+  String? _validIso(Object? value) {
+    if (value == null) return null;
+    final s = value.toString().trim();
+    if (s.isEmpty) return null;
+    final parsed = DateTime.tryParse(s);
+    return parsed?.toIso8601String();
+  }
+
+  String _validMethod(Object? value) {
+    final s = (value ?? 'cash').toString().trim().toLowerCase();
+    return switch (s) {
+      'cash' || 'tunai' => 'cash',
+      'transfer' => 'transfer',
+      'card' || 'kartu' => 'card',
+      _ => 'other',
+    };
+  }
+
+  int _toInt(Object? v) {
+    if (v is int) return v;
+    if (v is num) return v.round();
+    final cleaned = '${v ?? ''}'.replaceAll(RegExp(r'[^0-9\-]'), '');
+    return int.tryParse(cleaned) ?? 0;
+  }
+
+  double _toDouble(Object? v) {
+    if (v is num) return v.toDouble();
+    final s = '${v ?? ''}'.replaceAll(',', '.').trim();
+    return double.tryParse(s) ?? 0;
+  }
+
+  String _dateOnly(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+}
+
+class StoreException implements Exception {
+  final String message;
+  const StoreException(this.message);
+  @override
+  String toString() => message;
+}

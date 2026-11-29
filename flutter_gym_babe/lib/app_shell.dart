@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'pages/backup_page.dart';
 import 'pages/dashboard_page.dart';
 import 'pages/input_page.dart';
-import 'services/api_service.dart';
+import 'services/local_store.dart';
 import 'theme.dart';
 
 // Kerangka navigasi: mobile = bottom nav, desktop (>= 850 px) = sidebar di samping
@@ -13,15 +14,21 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  int _index = 0; // 0 = Dashboard, 1 = Input Data
-  static const _items = [('Dashboard & Katalog', Icons.grid_view_outlined), ('Input Data', Icons.add_circle_outline)];
+  int _index = 0; // 0 = Dashboard, 1 = Input Data, 2 = Backup & Data
+  static const _items = [
+    ('Dashboard & Katalog', Icons.grid_view_outlined),
+    ('Input Data', Icons.add_circle_outline),
+    ('Backup & Data', Icons.backup_outlined),
+  ];
 
   @override
   Widget build(BuildContext context) {
     // Halaman dibuat ulang tiap pindah tab, jadi dashboard selalu memuat data terbaru
-    final page = _index == 0
-        ? DashboardPage(onAdd: () => setState(() => _index = 1))
-        : const InputPage();
+    final page = switch (_index) {
+      0 => DashboardPage(onAdd: () => setState(() => _index = 1)),
+      1 => const InputPage(),
+      _ => const BackupPage(),
+    };
 
     if (MediaQuery.sizeOf(context).width < 850) {
       return Scaffold(
@@ -31,7 +38,10 @@ class _AppShellState extends State<AppShell> {
           onDestinationSelected: (i) => setState(() => _index = i),
           backgroundColor: cCard,
           indicatorColor: cTint,
-          destinations: [for (final item in _items) NavigationDestination(icon: Icon(item.$2), label: item.$1)],
+          destinations: [
+            for (final item in _items)
+              NavigationDestination(icon: Icon(item.$2), label: item.$1),
+          ],
         ),
       );
     }
@@ -55,7 +65,7 @@ class _AppShellState extends State<AppShell> {
                 const SizedBox(width: 12),
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('GymBabe', style: headline(16)),
-                  const Text('Management', style: TextStyle(fontSize: 12, color: cSub)),
+                  const Text('Management • Offline', style: TextStyle(fontSize: 12, color: cSub)),
                 ]),
               ]),
               const SizedBox(height: 32),
@@ -75,15 +85,23 @@ class _AppShellState extends State<AppShell> {
                   ),
                 ),
               const Spacer(),
-              FutureBuilder<String?>(
-                future: ApiService.instance.gymName,
+              FutureBuilder<String>(
+                future: LocalStore.instance.gymName,
                 builder: (context, snap) => Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: cLine, borderRadius: BorderRadius.circular(12)),
                   child: Row(children: [
-                    const CircleAvatar(radius: 16, backgroundColor: cPrimary, child: Icon(Icons.person, size: 18, color: Colors.white)),
+                    const CircleAvatar(radius: 16, backgroundColor: cPrimary, child: Icon(Icons.offline_pin, size: 18, color: Colors.white)),
                     const SizedBox(width: 12),
-                    Expanded(child: Text(snap.data ?? 'Admin', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(snap.data ?? 'GymBabe', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                          const Text('Penyimpanan Lokal', style: TextStyle(fontSize: 11, color: cSub)),
+                        ],
+                      ),
+                    ),
                   ]),
                 ),
               ),

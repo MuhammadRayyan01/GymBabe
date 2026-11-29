@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../services/api_service.dart';
+import '../services/local_store.dart';
 import '../theme.dart';
+import '../widgets/entry_detail_dialog.dart';
 
 class InputPage extends StatefulWidget {
   const InputPage({super.key});
@@ -63,9 +64,9 @@ class _InputPageState extends State<InputPage> {
     });
     try {
       final results = await Future.wait([
-        ApiService.instance.categories(),
-        ApiService.instance.entries(),
-        ApiService.instance.summary(),
+        LocalStore.instance.categories(),
+        LocalStore.instance.entries(),
+        LocalStore.instance.summary(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -129,7 +130,7 @@ class _InputPageState extends State<InputPage> {
 
     setState(() => _saving = true);
     try {
-      await ApiService.instance.createEntry(payload);
+      final created = await LocalStore.instance.createEntry(payload);
       _amount.clear();
       _description.clear();
       _itemName.clear();
@@ -137,7 +138,7 @@ class _InputPageState extends State<InputPage> {
       _unitCost.clear();
       _occurredAt = DateTime.now();
       await _refresh();
-      _message('Entri tersimpan ke database.');
+      _message('Transaksi tersimpan (diinput ${shortTime(created['created_at']?.toString())}).');
     } catch (e) {
       _message(e.toString());
     } finally {
@@ -178,7 +179,7 @@ class _InputPageState extends State<InputPage> {
     );
     if (confirmed != true) return;
     try {
-      await ApiService.instance.voidEntry('${entry['id']}');
+      await LocalStore.instance.voidEntry('${entry['id']}');
       await _refresh();
       _message('Entri dibatalkan.');
     } catch (e) {
@@ -328,13 +329,26 @@ class _InputPageState extends State<InputPage> {
                   child: Text(shortDate(_occurredAt.toIso8601String())),
                 ),
               ),
+              const SizedBox(height: 6),
+              const Row(
+                children: [
+                  Icon(Icons.schedule, size: 14, color: cSub),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Jam & tanggal input dicatat otomatis oleh sistem untuk pengecekan shift.',
+                      style: TextStyle(fontSize: 12, color: cSub),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
               TextFormField(controller: _description, decoration: const InputDecoration(labelText: 'Keterangan', border: OutlineInputBorder()), maxLines: 2, validator: (value) => value == null || value.trim().isEmpty ? 'Keterangan wajib diisi' : null),
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: _saving || _availableCategories.isEmpty ? null : _save,
                 icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.save_outlined),
-                label: const Text('Simpan ke database'),
+                label: const Text('Simpan transaksi'),
                 style: FilledButton.styleFrom(backgroundColor: cPrimary, padding: const EdgeInsets.all(16)),
               ),
             ]),
@@ -355,12 +369,36 @@ class _InputPageState extends State<InputPage> {
               for (final entry in _entries)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
+                  onTap: () => showEntryDetailDialog(context, entry),
                   leading: CircleAvatar(
                     backgroundColor: entry['direction'] == 'income' ? const Color(0xFFE8F1E9) : const Color(0xFFF8E8E5),
                     child: Icon(entry['direction'] == 'income' ? Icons.add : Icons.remove, color: entry['direction'] == 'income' ? cPrimary : const Color(0xFFB45345)),
                   ),
-                  title: Text('${entry['description']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('${(entry['category'] as Map?)?['name'] ?? ''} • ${shortDate('${entry['occurred_at']}')}'),
+                  title: Text(
+                    entryItemSummary(entry).isNotEmpty
+                        ? '${entryItemSummary(entry)} — ${entry['description']}'
+                        : '${entry['description']}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${(entry['category'] as Map?)?['name'] ?? ''} • Tgl ${shortDate('${entry['occurred_at']}')}'),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          const Icon(Icons.schedule, size: 13, color: cPrimary),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Diinput ${shortDateTime(entryCreatedAt(entry))}',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cPrimary),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  isThreeLine: true,
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     Text(money(entry['amount']), style: const TextStyle(fontWeight: FontWeight.w700)),
                     IconButton(tooltip: 'Batalkan entri', onPressed: () => _voidEntry(entry), icon: const Icon(Icons.delete_outline)),
@@ -373,8 +411,8 @@ class _InputPageState extends State<InputPage> {
   Widget _errorCard(String message) => Card(
         color: const Color(0xFFFFE8E5),
         child: ListTile(
-          leading: const Icon(Icons.cloud_off_outlined, color: Color(0xFF9E3329)),
-          title: const Text('Tidak dapat memuat data dari API'),
+          leading: const Icon(Icons.error_outline, color: Color(0xFF9E3329)),
+          title: const Text('Tidak dapat memuat data lokal'),
           subtitle: Text(message),
           trailing: TextButton(onPressed: _refresh, child: const Text('Coba lagi')),
         ),
