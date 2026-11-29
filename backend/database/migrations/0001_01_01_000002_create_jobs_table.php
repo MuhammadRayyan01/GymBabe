@@ -6,9 +6,12 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
+<<<<<<< HEAD
     
 
 
+=======
+>>>>>>> a421d53c78acd20e724ee353d411dfd9978be68d
     public function up(): void
     {
         Schema::create('jobs', function (Blueprint $table) {
@@ -47,9 +50,12 @@ return new class extends Migration
         });
     }
 
+<<<<<<< HEAD
     
 
 
+=======
+>>>>>>> a421d53c78acd20e724ee353d411dfd9978be68d
     public function down(): void
     {
         Schema::dropIfExists('jobs');

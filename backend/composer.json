@@ -12,7 +12,11 @@
         "laravel/tinker": "^3.0"
     },
     "require-dev": {
+<<<<<<< HEAD
         "fakerphp/faker": "^1.24",
+=======
+        "fakerphp/faker": "^1.23",
+>>>>>>> a421d53c78acd20e724ee353d411dfd9978be68d
         "laravel/pail": "^1.2.5",
         "laravel/pao": "^1.0.6",
         "laravel/pint": "^1.27",
