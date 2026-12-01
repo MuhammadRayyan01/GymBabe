@@ -4,12 +4,11 @@ import '../services/local_store.dart';
 import '../theme.dart';
 import '../widgets/entry_detail_dialog.dart';
 
-const _maxRows = 10; // jumlah baris terbaru yang ditampilkan per tabel
+const _pageSize = 5; // jumlah baris yang ditampilkan per halaman tabel
 const _target = 0.0; // target pendapatan per titik grafik (0 = garis target disembunyikan)
 const _periods = ['Bulan ini', 'Minggu ini', 'Hari ini', 'Semua bulan'];
-const _ranges = ['7 Hari', '30 Hari', 'Bulan Ini', 'Tahun Ini'];
-const _rangeSub = ['7 hari terakhir / per hari', '30 hari terakhir / per hari', 'Bulan ini / per hari', 'Tahun ini / per bulan'];
-const _bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const _ranges = ['7 Hari', '30 Hari', '90 Hari', 'Rentang Waktu'];
+const _rangeSub = ['7 hari terakhir / per hari', '30 hari terakhir / per hari', '90 hari terakhir / per hari'];
 const _cStrip = Color(0xFFEBE4D6);
 
 // Data satu blok (kartu ringkasan + tabel) di dashboard
@@ -31,8 +30,10 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
-  final _period = {'membership': 0, 'barang': 0, 'pengeluaran': 0}; // indeks ke _periods
-  int _range = 2; // indeks ke _ranges (default: Bulan Ini)
+  int _period = 0; // indeks ke _periods (terhubung untuk semua kartu & tabel)
+  int _range = 1; // indeks ke _ranges (default: 30 Hari)
+  DateTimeRange? _customRange;
+  final _page = {'membership': 0, 'barang': 0, 'pengeluaran': 0};
   List<Map<String, dynamic>> _entries = [];
   Map<String, dynamic> _month = {}, _total = {};
   bool _loading = true;
@@ -94,7 +95,7 @@ class _DashboardPageState extends State<DashboardPage> {
     };
   }
 
-  List<Map<String, dynamic>> _rowsOf(String key) => _entries.where((e) => _matches(key, e) && _inPeriod(_date(e), _period[key]!)).toList();
+  List<Map<String, dynamic>> _rowsOf(String key) => _entries.where((e) => _matches(key, e) && _inPeriod(_date(e), _period)).toList();
 
   int _sum(List<Map<String, dynamic>> rows) => rows.fold(0, (s, e) => s + (int.tryParse('${e['amount']}') ?? 0));
 
@@ -118,17 +119,54 @@ class _DashboardPageState extends State<DashboardPage> {
     return n == n.roundToDouble() ? '${n.round()}' : n.toStringAsFixed(2);
   }
 
-  // Batas waktu tiap titik grafik sesuai rentang (edges.length = labels.length + 1)
+  // Batas waktu tiap titik grafik sesuai rentang (edges.length = labels.length + 1), selalu per hari
   ({List<DateTime> edges, List<String> labels}) _buckets(int range) {
     final n = DateTime.now(), t = DateTime(n.year, n.month, n.day);
-    final starts = switch (range) {
-      0 => [for (var i = 6; i >= 0; i--) DateTime(t.year, t.month, t.day - i)],
-      1 => [for (var i = 29; i >= 0; i--) DateTime(t.year, t.month, t.day - i)],
-      2 => [for (var d = 1; d <= t.day; d++) DateTime(t.year, t.month, d)],
-      _ => [for (var m = 1; m <= t.month; m++) DateTime(t.year, m)],
-    };
-    final end = range == 3 ? DateTime(t.year, t.month + 1) : DateTime(t.year, t.month, t.day + 1);
-    return (edges: [...starts, end], labels: [for (final d in starts) range == 3 ? _bulan[d.month - 1] : '${d.day}']);
+    final DateTime start;
+    final DateTime endDay;
+    if (range == 3 && _customRange != null) {
+      start = DateTime(_customRange!.start.year, _customRange!.start.month, _customRange!.start.day);
+      endDay = DateTime(_customRange!.end.year, _customRange!.end.month, _customRange!.end.day);
+    } else {
+      final days = switch (range) {
+        0 => 7,
+        2 => 90,
+        _ => 30,
+      };
+      start = DateTime(t.year, t.month, t.day - (days - 1));
+      endDay = t;
+    }
+    final totalDays = math.max(1, DateTime.utc(endDay.year, endDay.month, endDay.day).difference(DateTime.utc(start.year, start.month, start.day)).inDays + 1);
+    final starts = [for (var i = 0; i < totalDays; i++) DateTime(start.year, start.month, start.day + i)];
+    final end = DateTime(endDay.year, endDay.month, endDay.day + 1);
+    return (edges: [...starts, end], labels: [for (final d in starts) '${d.day}/${d.month}']);
+  }
+
+  Future<void> _pickCustomRange() async {
+    final now = DateTime.now(), today = DateTime(now.year, now.month, now.day);
+    final firstDate = DateTime(2020);
+    final lastDate = DateTime(today.year, today.month, today.day + 1);
+    final fallback = DateTimeRange(start: DateTime(today.year, today.month, today.day - 29), end: today);
+    final initial = _customRange ?? fallback;
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      initialDateRange: DateTimeRange(
+        start: initial.start.isBefore(firstDate) ? firstDate : initial.start,
+        end: initial.end.isAfter(lastDate) ? lastDate : initial.end,
+      ),
+      helpText: 'Pilih rentang tanggal grafik',
+      cancelText: 'Batal',
+      confirmText: 'Terapkan',
+      saveText: 'Terapkan',
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _customRange = picked;
+        _range = 3;
+      });
+    }
   }
 
   // Total nominal per titik grafik untuk satu kategori
@@ -151,19 +189,18 @@ class _DashboardPageState extends State<DashboardPage> {
     final m = _rowsOf('membership'), b = _rowsOf('barang'), x = _rowsOf('pengeluaran');
     final spark = _buckets(0).edges;
     // Bulan ini / semua bulan memakai ringkasan API, minggu & hari ini dihitung dari transaksi
-    String nominal(String key, List<Map<String, dynamic>> rows, String apiKey, {bool useProfit = false}) {
-      final p = _period[key]!;
-      return p == 0
+    String nominal(List<Map<String, dynamic>> rows, String apiKey, {bool useProfit = false}) {
+      return _period == 0
           ? money(_month[apiKey])
-          : p == 3
+          : _period == 3
               ? money(_total[apiKey])
               : money(useProfit ? _grossProfit(rows) : _sum(rows));
     }
 
     return [
       _Sec('membership', 'MEMBERSHIP AKTIF', 'Tabel Informasi Membership', Icons.badge_outlined, cPrimary, const Color(0xFFE3EDE5), money(_sum(m)), 'Jumlah Membership: ${m.length}', 'Total Pendapatan Terdata', money(_sum(m)), m, _series('membership', spark)),
-      _Sec('barang', 'KEUNTUNGAN BARANG & SUPLEMEN', 'Tabel Informasi Barang & Suplemen Didagangkan', Icons.storefront_outlined, cTertiary, const Color(0xFFF5ECE0), nominal('barang', b, 'product_gross_profit', useProfit: true), 'Jumlah Barang Terjual: ${_qty(b)}', 'Total Penjualan Terdata', money(_sum(b)), b, _series('barang', spark)),
-      _Sec('pengeluaran', 'TOTAL PENGELUARAN', 'Tabel Informasi Pengeluaran', Icons.north_east, cExpense, const Color(0xFFF6E3DF), nominal('pengeluaran', x, 'total_expenses'), 'Jumlah Pengeluaran: ${x.length}', 'Total Pengeluaran Terdata', money(_sum(x)), x, _series('pengeluaran', spark)),
+      _Sec('barang', 'KEUNTUNGAN BARANG & SUPLEMEN', 'Tabel Informasi Barang & Suplemen Didagangkan', Icons.storefront_outlined, cTertiary, const Color(0xFFF5ECE0), nominal(b, 'product_gross_profit', useProfit: true), 'Jumlah Barang Terjual: ${_qty(b)}', 'Total Penjualan Terdata', money(_sum(b)), b, _series('barang', spark)),
+      _Sec('pengeluaran', 'TOTAL PENGELUARAN', 'Tabel Informasi Pengeluaran', Icons.north_east, cExpense, const Color(0xFFF6E3DF), nominal(x, 'total_expenses'), 'Jumlah Pengeluaran: ${x.length}', 'Total Pengeluaran Terdata', money(_sum(x)), x, _series('pengeluaran', spark)),
     ];
   }
 
@@ -189,13 +226,10 @@ class _DashboardPageState extends State<DashboardPage> {
                   final s = _sections();
                   const gap = SizedBox(height: 16);
                   return ListView(padding: const EdgeInsets.all(20), children: [
-                    Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.end, runSpacing: 12, children: [
-                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Dashboard & Katalog', style: headline(26)),
-                        const SizedBox(height: 4),
-                        const Text('Selamat datang, babe', style: TextStyle(color: cSub)),
-                      ]),
-                      _liveBadge(),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Dashboard & Katalog', style: headline(26)),
+                      const SizedBox(height: 4),
+                      const Text('Selamat datang, babe', style: TextStyle(color: cSub)),
                     ]),
                     const SizedBox(height: 20),
                     if (_error != null) _errorCard(_error!),
@@ -245,17 +279,7 @@ class _DashboardPageState extends State<DashboardPage> {
         child: child,
       );
 
-  Widget _liveBadge() => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(color: _cStrip, borderRadius: BorderRadius.circular(20), border: Border.all(color: cLine)),
-        child: const Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.offline_pin_outlined, size: 15, color: cPrimary),
-          SizedBox(width: 6),
-          Text('Mode Offline Aktif', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cText)),
-        ]),
-      );
-
-  // Kartu ringkasan: ikon + tombol periode, nominal, lalu strip bawah (jumlah + sparkline)
+  // Kartu ringkasan: ikon + dropdown periode terhubung, nominal, lalu strip bawah (jumlah + sparkline)
   Widget _metric(_Sec s) => _card(Stack(children: [
         Positioned(top: -40, right: -40, child: Container(width: 128, height: 128, decoration: BoxDecoration(color: s.color.withAlpha(25), shape: BoxShape.circle))),
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -265,7 +289,7 @@ class _DashboardPageState extends State<DashboardPage> {
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 Container(width: 44, height: 44, decoration: BoxDecoration(color: s.tint, borderRadius: BorderRadius.circular(10), border: Border.all(color: s.color.withAlpha(50))), child: Icon(s.icon, color: s.color)),
                 const SizedBox(width: 8),
-                Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: _periodButton(s))),
+                Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: _periodDropdown())),
               ]),
               const SizedBox(height: 20),
               Text(s.card, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1, color: cSub)),
@@ -280,24 +304,49 @@ class _DashboardPageState extends State<DashboardPage> {
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Flexible(child: Text(s.count, style: const TextStyle(fontSize: 12, color: cSub))),
-              SizedBox(width: 64, height: 20, child: CustomPaint(painter: _SparkPainter(s.spark, s.color))),
             ]),
           ),
         ]),
       ]));
 
-  // Tiap klik berganti periode: Bulan ini -> Minggu ini -> Hari ini -> Semua bulan -> dst
-  Widget _periodButton(_Sec s) {
-    final p = _period[s.key]!;
-    return OutlinedButton.icon(
-      onPressed: () => setState(() => _period[s.key] = (p + 1) % _periods.length),
-      icon: Icon(p == 3 ? Icons.all_inclusive : Icons.calendar_today_outlined, size: 14),
-      label: Text(_periods[p]),
-      style: OutlinedButton.styleFrom(foregroundColor: cSub, backgroundColor: cBg, side: const BorderSide(color: cLine), visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-    );
-  }
+  // Dropdown periode yang terhubung ke semua kartu ringkasan & tabel
+  Widget _periodDropdown() => Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(color: cBg, borderRadius: BorderRadius.circular(20), border: Border.all(color: cLine)),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<int>(
+            value: _period,
+            isDense: true,
+            borderRadius: BorderRadius.circular(10),
+            dropdownColor: cCard,
+            icon: const Icon(Icons.keyboard_arrow_down, size: 16, color: cSub),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cSub),
+            items: [
+              for (var i = 0; i < _periods.length; i++)
+                DropdownMenuItem(
+                  value: i,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(i == 3 ? Icons.all_inclusive : Icons.calendar_today_outlined, size: 13, color: cSub),
+                    const SizedBox(width: 6),
+                    Text(_periods[i]),
+                  ]),
+                ),
+            ],
+            onChanged: (value) {
+              if (value == null || value == _period) return;
+              setState(() {
+                _period = value;
+                for (final k in _page.keys) {
+                  _page[k] = 0;
+                }
+              });
+            },
+          ),
+        ),
+      );
 
-  // Kartu grafik pertumbuhan: judul, legenda, pilihan rentang, grafik, 4 statistik
+  // Kartu grafik pertumbuhan: judul, legenda, pilihan rentang, grafik batang, 4 statistik
   Widget _chart() {
     final bk = _buckets(_range), m = _series('membership', bk.edges), b = _series('barang', bk.edges);
     final tot = [for (var i = 0; i < m.length; i++) m[i] + b[i]];
@@ -314,6 +363,9 @@ class _DashboardPageState extends State<DashboardPage> {
       ('Pertumbuhan Retail', pct(gr), (gr ?? 0) >= 0 ? cTertiary : cExpense),
       ('Status Target', _target > 0 ? '${(tot.last / _target * 100).round()}% Tercapai' : 'Belum diatur', cPrimary),
     ];
+    final rangeText = _range == 3 && _customRange != null
+        ? '${shortDate(_customRange!.start.toIso8601String())} – ${shortDate(_customRange!.end.toIso8601String())} / per hari'
+        : _rangeSub[_range];
     return _card(Padding(
       padding: const EdgeInsets.all(20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -332,7 +384,7 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
             ]),
             const SizedBox(height: 4),
-            Text('Tren pendapatan ${_rangeSub[_range]}', style: const TextStyle(fontSize: 12, color: cSub)),
+            Text('Tren pendapatan $rangeText', style: const TextStyle(fontSize: 12, color: cSub)),
           ]),
           Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 8, children: [
             _legend(cPrimary, 'Membership'),
@@ -345,7 +397,11 @@ class _DashboardPageState extends State<DashboardPage> {
         LayoutBuilder(
           builder: (context, c) => SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: SizedBox(width: math.max(620, c.maxWidth), height: 256, child: CustomPaint(painter: _ChartPainter(m, b, bk.labels, _target))),
+            child: SizedBox(
+              width: math.max(math.max(620.0, bk.labels.length * 18.0), c.maxWidth),
+              height: 280,
+              child: CustomPaint(painter: _ChartPainter(m, b, bk.labels, _target)),
+            ),
           ),
         ),
         const Divider(height: 28, color: cLine),
@@ -380,24 +436,33 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _rangeSelector() => Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(color: cBg, borderRadius: BorderRadius.circular(8), border: Border.all(color: cLine)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
+        child: Wrap(spacing: 2, runSpacing: 2, children: [
           for (var i = 0; i < _ranges.length; i++)
             InkWell(
               borderRadius: BorderRadius.circular(6),
-              onTap: () => setState(() => _range = i),
+              onTap: i == 3 ? _pickCustomRange : () => setState(() => _range = i),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(color: _range == i ? _cStrip : null, borderRadius: BorderRadius.circular(6)),
-                child: Text(_ranges[i], style: TextStyle(fontSize: 12, fontWeight: _range == i ? FontWeight.w700 : FontWeight.w400, color: _range == i ? cText : cSub)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (i == 3) ...[
+                    Icon(Icons.date_range_outlined, size: 13, color: _range == i ? cText : cSub),
+                    const SizedBox(width: 4),
+                  ],
+                  Text(_ranges[i], style: TextStyle(fontSize: 12, fontWeight: _range == i ? FontWeight.w700 : FontWeight.w400, color: _range == i ? cText : cSub)),
+                ]),
               ),
             ),
         ]),
       );
 
   Widget _table(_Sec s) {
-    final shown = s.rows.take(_maxRows).toList();
+    final total = s.rows.length;
+    final totalPages = total == 0 ? 1 : (total / _pageSize).ceil();
+    final page = (_page[s.key] ?? 0).clamp(0, totalPages - 1);
+    final startIdx = page * _pageSize;
+    final shown = s.rows.skip(startIdx).take(_pageSize).toList();
     return _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      // Header menuju grafik/statistik: tampil saja, belum bisa diklik
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),
         child: Row(children: [
@@ -455,7 +520,7 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ),
         ),
-      // Strip total di bagian bawah tabel
+      // Strip total di bagian bawah tabel + kontrol pagination
       Container(
         width: double.infinity,
         color: _cStrip,
@@ -465,7 +530,40 @@ class _DashboardPageState extends State<DashboardPage> {
             Flexible(child: Text(s.foot.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: .6, color: cSub))),
             Text(s.footValue, style: headline(17).copyWith(color: s.color)),
           ]),
-          if (s.rows.length > _maxRows) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Menampilkan $_maxRows transaksi terbaru dari ${s.rows.length}', style: const TextStyle(fontSize: 11, color: cSub))),
+          if (total > _pageSize) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 6,
+              children: [
+                Text('Menampilkan ${startIdx + 1}–${startIdx + shown.length} dari $total transaksi', style: const TextStyle(fontSize: 11, color: cSub)),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    tooltip: 'Halaman sebelumnya',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    icon: const Icon(Icons.chevron_left, size: 18),
+                    onPressed: page > 0 ? () => setState(() => _page[s.key] = page - 1) : null,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text('Hal ${page + 1} / $totalPages', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cText)),
+                  ),
+                  IconButton(
+                    tooltip: 'Halaman berikutnya',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                    onPressed: page < totalPages - 1 ? () => setState(() => _page[s.key] = page + 1) : null,
+                  ),
+                ]),
+              ],
+            ),
+          ],
         ]),
       ),
     ]));
@@ -516,15 +614,6 @@ class _DashboardPageState extends State<DashboardPage> {
 
 // ---------- Painter ----------
 
-// Format singkat sumbu Y: Rp 15jt / Rp 500rb
-String _short(double v) {
-  if (v >= 1e6) {
-    final s = (v / 1e6).toStringAsFixed(1);
-    return 'Rp ${s.endsWith('.0') ? s.substring(0, s.length - 2) : s}jt';
-  }
-  return v >= 1e3 ? 'Rp ${(v / 1e3).round()}rb' : 'Rp ${v.round()}';
-}
-
 // Sparkline mini di kartu ringkasan
 class _SparkPainter extends CustomPainter {
   final List<double> v;
@@ -546,33 +635,47 @@ class _SparkPainter extends CustomPainter {
   bool shouldRepaint(_SparkPainter o) => true;
 }
 
-// Grafik area 2 seri (membership & barang) + garis target putus-putus
+// Grafik batang 2 seri (membership & barang) + garis target putus-putus
 class _ChartPainter extends CustomPainter {
   final List<double> a, b;
   final List<String> labels;
   final double target;
   const _ChartPainter(this.a, this.b, this.labels, this.target);
 
-  void _text(Canvas c, String s, Offset o, {bool right = false, bool center = false}) {
-    final tp = TextPainter(text: TextSpan(text: s, style: const TextStyle(fontSize: 11, color: cSub)), textDirection: TextDirection.ltr)..layout();
+  TextPainter _tp(String s, {double fontSize = 10.5}) =>
+      TextPainter(text: TextSpan(text: s, style: TextStyle(fontSize: fontSize, color: cSub)), textDirection: TextDirection.ltr)..layout();
+
+  void _paintText(Canvas c, TextPainter tp, Offset o, {bool right = false, bool center = false}) {
     tp.paint(c, Offset(o.dx - (right ? tp.width : center ? tp.width / 2 : 0), o.dy - tp.height / 2));
   }
 
   @override
   void paint(Canvas c, Size size) {
-    const l = 60.0, r = 12.0, t = 10.0, bt = 28.0;
+    final rawMax = [...a, ...b, target].reduce(math.max);
+    // Kelipatan 100.000 sampai batas 1.500.000; di atas 1.500.000 memakai kelipatan 1.000.000
+    final stepY = rawMax > 1500000 ? 1000000.0 : 100000.0;
+    final ticks = rawMax <= 0 ? 5 : math.max(1, (rawMax / stepY).ceil());
+    final mx = ticks * stepY;
+
+    final yLabels = [for (var i = 0; i <= ticks; i++) _tp(money((i * stepY).round()), fontSize: 10.5)];
+    final maxYWidth = yLabels.fold<double>(0, (m, tp) => math.max(m, tp.width));
+
+    final l = maxYWidth + 12.0;
+    const r = 12.0, t = 10.0, bt = 28.0;
     final w = size.width - l - r, h = size.height - t - bt, n = a.length;
-    var mx = [...a, ...b, target].reduce(math.max) * 1.15;
-    if (mx <= 0) mx = 1;
-    double x(int i) => n == 1 ? l + w / 2 : l + w * i / (n - 1);
-    double y(double v) => t + h * (1 - v / mx);
+    final slot = w / math.max(1, n);
+    double x(int i) => l + (i + 0.5) * slot;
+    double y(double v) => t + h * (1 - (v / mx).clamp(0.0, 1.0));
 
     // Garis grid + label sumbu Y
     final grid = Paint()..color = cLine..strokeWidth = 1;
-    for (var i = 0; i <= 4; i++) {
-      final yy = t + h * i / 4;
+    final labelStepY = ticks > 16 ? (ticks / 12).ceil() : 1;
+    for (var i = 0; i <= ticks; i++) {
+      final yy = t + h * (1 - i / ticks);
       c.drawLine(Offset(l, yy), Offset(l + w, yy), grid);
-      _text(c, _short(mx * (4 - i) / 4), Offset(l - 8, yy), right: true);
+      if (i % labelStepY == 0 || i == ticks) {
+        _paintText(c, yLabels[i], Offset(l - 8, yy), right: true);
+      }
     }
 
     // Garis target putus-putus
@@ -583,31 +686,33 @@ class _ChartPainter extends CustomPainter {
       }
     }
 
-    // Satu seri: area gradien, garis melengkung, titik
-    void series(List<double> v, Color col, double sw) {
-      final p = Path()..moveTo(x(0), y(v[0]));
-      for (var i = 1; i < n; i++) {
-        final mid = (x(i - 1) + x(i)) / 2;
-        p.cubicTo(mid, y(v[i - 1]), mid, y(v[i]), x(i), y(v[i]));
-      }
-      final fill = Path.from(p)..lineTo(x(n - 1), t + h)..lineTo(x(0), t + h)..close();
-      c.drawPath(fill, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [col.withAlpha(80), col.withAlpha(0)]).createShader(Rect.fromLTWH(l, t, w, h)));
-      c.drawPath(p, Paint()..color = col..style = PaintingStyle.stroke..strokeWidth = sw..strokeCap = StrokeCap.round);
-      if (n <= 12) {
-        for (var i = 0; i < n; i++) {
-          c.drawCircle(Offset(x(i), y(v[i])), 4, Paint()..color = cBg);
-          c.drawCircle(Offset(x(i), y(v[i])), 4, Paint()..color = col..style = PaintingStyle.stroke..strokeWidth = 2);
-        }
-      }
+    // Grafik batang berkelompok: Membership (kiri) & Barang (kanan)
+    final groupW = math.min(28.0, slot * 0.72);
+    final gap = math.min(3.0, slot * 0.08);
+    final barW = math.max(2.0, (groupW - gap) / 2);
+    final base = t + h;
+
+    void drawBar(double cx, double val, Color col) {
+      if (val <= 0) return;
+      final top = y(val);
+      final rect = Rect.fromLTRB(cx - barW / 2, top, cx + barW / 2, base);
+      c.drawRRect(
+        RRect.fromRectAndCorners(rect, topLeft: const Radius.circular(3), topRight: const Radius.circular(3)),
+        Paint()..color = col,
+      );
     }
 
-    series(b, cTertiary, 2.5);
-    series(a, cPrimary, 3);
+    for (var i = 0; i < n; i++) {
+      final center = x(i);
+      drawBar(center - (barW + gap) / 2, a[i], cPrimary);
+      drawBar(center + (barW + gap) / 2, b[i], cTertiary);
+    }
 
-    // Label sumbu X (maksimal ±8 label supaya tidak bertumpuk)
-    final step = (n / 8).ceil();
-    for (var i = 0; i < n; i += step) {
-      _text(c, labels[i], Offset(x(i), size.height - 10), center: true);
+    // Label sumbu X (secukupnya supaya tidak bertumpuk)
+    final maxLabels = math.max(2, (w / 75).floor());
+    final stepX = math.max(1, (n / maxLabels).ceil());
+    for (var i = 0; i < n; i += stepX) {
+      _paintText(c, _tp(labels[i], fontSize: 11), Offset(x(i), size.height - 10), center: true);
     }
   }
 
