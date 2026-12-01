@@ -17,8 +17,7 @@ class _Sec {
   final IconData icon;
   final Color color, tint;
   final List<Map<String, dynamic>> rows;
-  final List<double> spark;
-  const _Sec(this.key, this.card, this.table, this.icon, this.color, this.tint, this.nominal, this.count, this.foot, this.footValue, this.rows, this.spark);
+  const _Sec(this.key, this.card, this.table, this.icon, this.color, this.tint, this.nominal, this.count, this.foot, this.footValue, this.rows);
 }
 
 class DashboardPage extends StatefulWidget {
@@ -187,7 +186,6 @@ class _DashboardPageState extends State<DashboardPage> {
 
   List<_Sec> _sections() {
     final m = _rowsOf('membership'), b = _rowsOf('barang'), x = _rowsOf('pengeluaran');
-    final spark = _buckets(0).edges;
     // Bulan ini / semua bulan memakai ringkasan API, minggu & hari ini dihitung dari transaksi
     String nominal(List<Map<String, dynamic>> rows, String apiKey, {bool useProfit = false}) {
       return _period == 0
@@ -198,9 +196,9 @@ class _DashboardPageState extends State<DashboardPage> {
     }
 
     return [
-      _Sec('membership', 'MEMBERSHIP AKTIF', 'Tabel Informasi Membership', Icons.badge_outlined, cPrimary, const Color(0xFFE3EDE5), money(_sum(m)), 'Jumlah Membership: ${m.length}', 'Total Pendapatan Terdata', money(_sum(m)), m, _series('membership', spark)),
-      _Sec('barang', 'KEUNTUNGAN BARANG & SUPLEMEN', 'Tabel Informasi Barang & Suplemen Didagangkan', Icons.storefront_outlined, cTertiary, const Color(0xFFF5ECE0), nominal(b, 'product_gross_profit', useProfit: true), 'Jumlah Barang Terjual: ${_qty(b)}', 'Total Penjualan Terdata', money(_sum(b)), b, _series('barang', spark)),
-      _Sec('pengeluaran', 'TOTAL PENGELUARAN', 'Tabel Informasi Pengeluaran', Icons.north_east, cExpense, const Color(0xFFF6E3DF), nominal(x, 'total_expenses'), 'Jumlah Pengeluaran: ${x.length}', 'Total Pengeluaran Terdata', money(_sum(x)), x, _series('pengeluaran', spark)),
+      _Sec('membership', 'MEMBERSHIP AKTIF', 'Tabel Informasi Membership', Icons.badge_outlined, cPrimary, const Color(0xFFE3EDE5), money(_sum(m)), 'Jumlah Membership: ${m.length}', 'Total Pendapatan Terdata', money(_sum(m)), m),
+      _Sec('barang', 'KEUNTUNGAN BARANG & SUPLEMEN', 'Tabel Informasi Barang & Suplemen Didagangkan', Icons.storefront_outlined, cTertiary, const Color(0xFFF5ECE0), nominal(b, 'product_gross_profit', useProfit: true), 'Jumlah Barang Terjual: ${_qty(b)}', 'Total Penjualan Terdata', money(_sum(b)), b),
+      _Sec('pengeluaran', 'TOTAL PENGELUARAN', 'Tabel Informasi Pengeluaran', Icons.north_east, cExpense, const Color(0xFFF6E3DF), nominal(x, 'total_expenses'), 'Jumlah Pengeluaran: ${x.length}', 'Total Pengeluaran Terdata', money(_sum(x)), x),
     ];
   }
 
@@ -610,29 +608,6 @@ class _DashboardPageState extends State<DashboardPage> {
           trailing: TextButton(onPressed: _load, child: const Text('Coba lagi')),
         ),
       );
-}
-
-// ---------- Painter ----------
-
-// Sparkline mini di kartu ringkasan
-class _SparkPainter extends CustomPainter {
-  final List<double> v;
-  final Color color;
-  const _SparkPainter(this.v, this.color);
-
-  @override
-  void paint(Canvas c, Size s) {
-    final mx = v.reduce(math.max), mn = v.reduce(math.min), r = mx - mn;
-    double y(double d) => r == 0 ? s.height / 2 : s.height - 2 - (d - mn) / r * (s.height - 4);
-    final p = Path()..moveTo(0, y(v[0]));
-    for (var i = 1; i < v.length; i++) {
-      p.lineTo(s.width * i / (v.length - 1), y(v[i]));
-    }
-    c.drawPath(p, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round);
-  }
-
-  @override
-  bool shouldRepaint(_SparkPainter o) => true;
 }
 
 // Grafik batang 2 seri (membership & barang) + garis target putus-putus
