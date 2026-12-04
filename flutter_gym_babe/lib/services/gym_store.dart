@@ -10,9 +10,9 @@ import 'supabase_service.dart';
 ///
 /// Implements:
 /// - **Stale-While-Revalidate (SWR):** hydrates immediately from IndexedDB so screens render
-///   with zero full-screen spinners, then revalidates against Supabase in the background.
+///   with zero full-screen spinners, then syncs against Supabase Cloud as the source of truth.
 /// - **Optimistic UI:** creates and voids entries in memory + IndexedDB instantaneously,
-///   then pushes to Supabase asynchronously (or queues when offline).
+///   then pushes to Supabase asynchronously (or queues in `_pendingSyncIds` when offline).
 /// - **Offline Fallback:** seamlessly serves the latest IndexedDB snapshot whenever
 ///   `navigator.onLine == false` or cloud requests fail.
 class GymStore extends ChangeNotifier {
@@ -90,9 +90,9 @@ class GymStore extends ChangeNotifier {
     _initialized = true;
     notifyListeners();
 
-    // Background SWR revalidation if cloud is configured and device is online.
+    // Sync dengan Supabase Cloud sebagai sumber data utama ketika online.
     if (isCloudConfigured && _isOnline) {
-      unawaited(syncWithCloud(silent: true));
+      await syncWithCloud(silent: true);
     }
   }
 
@@ -314,8 +314,10 @@ class GymStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Full Stale-While-Revalidate sync with Supabase Cloud.
-  /// Never crashes when offline; serves cached IndexedDB data seamlessly.
+  /// Cloud-authoritative sync with Supabase:
+  /// 1. Flush any pending offline mutations (`_pendingSyncIds`).
+  /// 2. Pull latest categories & entries from Supabase Cloud.
+  /// 3. Replace local cache with cloud entries so cloud stays the single source of truth.
   Future<({bool synced, String message})> syncWithCloud({bool silent = false}) async {
     final cfg = supabaseConfig;
     if (!cfg.isConfigured) {
@@ -328,7 +330,7 @@ class GymStore extends ChangeNotifier {
     }
     if (!_isOnline) {
       if (!silent) notifyListeners();
-      return (synced: false, message: 'Mode Offline — menampilkan data terakhir dari IndexedDB.');
+      return (synced: false, message: 'Mode Offline — menampilkan data terakhir dari ${_local.storageEngine}.');
     }
 
     if (_isSyncing) {
@@ -351,30 +353,15 @@ class GymStore extends ChangeNotifier {
         await _local.savePendingSyncIds(_pendingSyncIds);
       }
 
-      // 2. Fetch latest categories & entries from Supabase.
+      // 2. Fetch latest categories & entries from Supabase Cloud.
       final cloudCategories = await _supabase.fetchCategories(cfg);
       if (cloudCategories.isNotEmpty) {
         await _local.saveCategories(cloudCategories);
       }
       final cloudEntries = await _supabase.fetchEntries(cfg);
 
-      // 3. Merge cloud + any local-only entries not yet present in cloud.
-      final mergedById = <String, Map<String, dynamic>>{
-        for (final e in cloudEntries) '${e['id']}': e,
-      };
-      final localOnly = <Map<String, dynamic>>[];
-      for (final localEntry in localRaw) {
-        final id = '${localEntry['id']}';
-        if (!mergedById.containsKey(id)) {
-          mergedById[id] = localEntry;
-          localOnly.add(localEntry);
-        }
-      }
-      if (localOnly.isNotEmpty) {
-        await _supabase.upsertEntries(cfg, localOnly);
-      }
-
-      await _local.replaceAllEntriesRaw(mergedById.values.toList());
+      // 3. Replace local cache directly from Supabase Cloud.
+      await _local.replaceAllEntriesRaw(cloudEntries);
       await _local.markSyncedNow();
       await _hydrateFromLocal();
 

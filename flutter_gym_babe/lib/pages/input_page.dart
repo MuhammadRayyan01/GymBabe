@@ -8,6 +8,7 @@ import '../widgets/entry_detail_dialog.dart';
 import '../widgets/product_tour.dart';
 
 bool _skipInputConfirmForSession = false;
+const int _newMemberFee = 20000;
 
 class _CategoryDraft {
   final amount = TextEditingController();
@@ -175,6 +176,8 @@ class _InputPageState extends State<InputPage> {
     required bool usesItemPricing,
     required int unitPrice,
     required double quantity,
+    required int baseAmount,
+    required int newMemberFee,
     required int amount,
   }) async {
     if (_skipInputConfirmForSession) return true;
@@ -234,6 +237,10 @@ class _InputPageState extends State<InputPage> {
                             money(amount),
                             bold: true,
                           ),
+                        ] else if (_isMembership && newMemberFee > 0) ...[
+                          _confirmRow('Harga Membership', money(baseAmount)),
+                          _confirmRow('Biaya Member Baru', '+ ${money(newMemberFee)}'),
+                          _confirmRow('Total Pembayaran', money(amount), bold: true),
                         ] else
                           _confirmRow('Jumlah', money(amount), bold: true),
                         _confirmRow('Metode', method),
@@ -283,7 +290,7 @@ class _InputPageState extends State<InputPage> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(width: 120, child: Text(label, style: const TextStyle(fontSize: 12.5, color: cSub))),
+            SizedBox(width: 125, child: Text(label, style: const TextStyle(fontSize: 12.5, color: cSub))),
             Expanded(
               child: Text(
                 value,
@@ -309,11 +316,13 @@ class _InputPageState extends State<InputPage> {
       _message('Kuantitas harus lebih dari 0 dan tidak boleh negatif.');
       return;
     }
-    final amount = usesItemPricing ? (unitPrice * quantity).round() : _integer(draft.amount.text);
-    if (amount < 1) {
+    final baseAmount = usesItemPricing ? (unitPrice * quantity).round() : _integer(draft.amount.text);
+    if (baseAmount < 1) {
       _message('Jumlah transaksi harus lebih dari 0.');
       return;
     }
+    final newMemberFee = (_isMembership && draft.memberType == 'Member Baru') ? _newMemberFee : 0;
+    final amount = baseAmount + newMemberFee;
 
     final ok = await _confirmSave(
       category: category,
@@ -321,6 +330,8 @@ class _InputPageState extends State<InputPage> {
       usesItemPricing: usesItemPricing,
       unitPrice: unitPrice,
       quantity: quantity,
+      baseAmount: baseAmount,
+      newMemberFee: newMemberFee,
       amount: amount,
     );
     if (!ok || !mounted) return;
@@ -566,6 +577,8 @@ class _InputPageState extends State<InputPage> {
     final draft = _draft;
     final categoryName = '${_selectedCategory?['name'] ?? ''}'.trim();
     final calcTotal = _usesItemPricing ? (_integer(draft.unitPrice.text) * _parsedQuantity).round() : 0;
+    final baseMembershipAmount = _isMembership ? _integer(draft.amount.text) : 0;
+    final isNewMemberSelected = _isMembership && draft.memberType == 'Member Baru';
 
     return Card(
       margin: EdgeInsets.zero,
@@ -774,9 +787,10 @@ class _InputPageState extends State<InputPage> {
                 const SizedBox(height: 10),
                 TextFormField(
                   controller: draft.amount,
-                  decoration: const InputDecoration(
-                    labelText: 'Jumlah (Rp)',
-                    border: OutlineInputBorder(),
+                  onChanged: _isMembership ? (_) => setState(() {}) : null,
+                  decoration: InputDecoration(
+                    labelText: _isMembership ? 'Harga Membership (Rp)' : 'Jumlah (Rp)',
+                    border: const OutlineInputBorder(),
                     prefixText: 'Rp ',
                     filled: true,
                     fillColor: cBg,
@@ -786,6 +800,33 @@ class _InputPageState extends State<InputPage> {
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   validator: (value) => _integer(value ?? '') < 1 ? 'Jumlah harus lebih dari 0' : null,
                 ),
+                if (isNewMemberSelected) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: cTint,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Biaya Member Baru (+Rp 20.000)',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cPrimary),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          baseMembershipAmount > 0
+                              ? 'Total: ${money(baseMembershipAmount + _newMemberFee)}'
+                              : '+ ${money(_newMemberFee)}',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: cPrimary),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
               const SizedBox(height: 10),
               Row(
