@@ -78,9 +78,13 @@ CREATE TRIGGER trg_gymbabe_entries_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION public.gymbabe_set_updated_at();
 
--- 3. Row Level Security (RLS)
+-- 3. Table Grants & Row Level Security (RLS)
 -- Mengizinkan akses aplikasi PWA GymBabe menggunakan Publishable / Anon Key.
 -- Untuk isolasi cabang/toko, gunakan gym_code unik di pengaturan Cloud Sync aplikasi.
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.gymbabe_categories TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.gymbabe_entries TO anon, authenticated;
+
 ALTER TABLE public.gymbabe_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.gymbabe_entries ENABLE ROW LEVEL SECURITY;
 

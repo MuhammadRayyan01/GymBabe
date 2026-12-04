@@ -199,7 +199,7 @@ class _BackupPageState extends State<BackupPage> {
                       });
                       try {
                         final cfg = SupabaseConfig(
-                          url: urlCtrl.text.trim(),
+                          url: SupabaseConfig.normalizeUrl(urlCtrl.text),
                           anonKey: keyCtrl.text.trim(),
                           gymCode: gymCtrl.text.trim().isEmpty ? 'default' : gymCtrl.text.trim(),
                         );

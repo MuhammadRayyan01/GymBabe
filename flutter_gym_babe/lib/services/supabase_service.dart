@@ -19,13 +19,13 @@ class SupabaseConfig {
   });
 
   factory SupabaseConfig.fromEnvironment() => SupabaseConfig(
-        url: _normalizeUrl(_envSupabaseUrl),
+        url: normalizeUrl(_envSupabaseUrl),
         anonKey: _envSupabaseAnonKey.trim(),
         gymCode: _envSupabaseGymCode.trim().isEmpty ? 'default' : _envSupabaseGymCode.trim(),
       );
 
   factory SupabaseConfig.fromJson(Map<String, dynamic> json) => SupabaseConfig(
-        url: _normalizeUrl('${json['url'] ?? ''}'),
+        url: normalizeUrl('${json['url'] ?? ''}'),
         anonKey: '${json['anon_key'] ?? ''}'.trim(),
         gymCode: '${json['gym_code'] ?? 'default'}'.trim().isEmpty
             ? 'default'
@@ -33,17 +33,23 @@ class SupabaseConfig {
       );
 
   Map<String, dynamic> toJson() => {
-        'url': url,
-        'anon_key': anonKey,
-        'gym_code': gymCode,
+        'url': normalizeUrl(url),
+        'anon_key': anonKey.trim(),
+        'gym_code': gymCode.trim().isEmpty ? 'default' : gymCode.trim(),
       };
 
-  bool get isConfigured => url.isNotEmpty && anonKey.isNotEmpty;
+  bool get isConfigured => normalizeUrl(url).isNotEmpty && anonKey.trim().isNotEmpty;
 
-  static String _normalizeUrl(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return '';
-    return trimmed.endsWith('/') ? trimmed.substring(0, trimmed.length - 1) : trimmed;
+  static String normalizeUrl(String raw) {
+    var normalized = raw.trim();
+    if (normalized.isEmpty) return '';
+    while (normalized.endsWith('/')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    if (normalized.toLowerCase().endsWith('/rest/v1')) {
+      normalized = normalized.substring(0, normalized.length - '/rest/v1'.length);
+    }
+    return normalized;
   }
 }
 
@@ -64,16 +70,18 @@ class SupabaseSyncService {
 
   SupabaseSyncService({http.Client? client}) : _client = client ?? http.Client();
 
+  static bool _isJwtKey(String key) => key.split('.').length == 3;
+
   Map<String, String> _headers(SupabaseConfig cfg, {String? prefer}) => {
         'apikey': cfg.anonKey,
-        'Authorization': 'Bearer ${cfg.anonKey}',
+        if (_isJwtKey(cfg.anonKey)) 'Authorization': 'Bearer ${cfg.anonKey}',
         'Content-Type': 'application/json',
         'Accept': 'application/json',
         'Prefer': ?prefer,
       };
 
   Uri _restUri(SupabaseConfig cfg, String table, [Map<String, String>? query]) {
-    final base = Uri.parse('${cfg.url}/rest/v1/$table');
+    final base = Uri.parse('${SupabaseConfig.normalizeUrl(cfg.url)}/rest/v1/$table');
     return query == null ? base : base.replace(queryParameters: query);
   }
 
