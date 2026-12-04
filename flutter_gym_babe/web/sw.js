@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'gymbabe-offline-v2';
+const CACHE_NAME = 'gymbabe-offline-v3';
 
 const PRECACHE_URLS = [
   './',
@@ -9,6 +9,10 @@ const PRECACHE_URLS = [
   './favicon.png',
   './flutter_bootstrap.js',
   './main.dart.js',
+  './icons/Icon-192.png',
+  './icons/Icon-512.png',
+  './icons/Icon-maskable-192.png',
+  './icons/Icon-maskable-512.png',
   './assets/FontManifest.json',
   './assets/AssetManifest.bin.json',
   './assets/assets/fonts/NunitoSans-Variable.ttf',
@@ -31,13 +35,15 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
+    caches.keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
       )
-    ).then(() => self.clients.claim())
+      .then(() => self.clients.claim())
   );
 });
 
@@ -46,6 +52,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+  // Skip cross-origin requests (e.g. Supabase API) so app-level IndexedDB fallback handles offline state cleanly.
   if (url.origin !== self.location.origin) return;
 
   // Navigation requests: network-first, fall back to cached index.html when offline.
@@ -64,11 +71,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static heavy assets (canvaskit, fonts, icons): cache-first, populate cache on first fetch.
+  // Static heavy assets (canvaskit, wasm, fonts, icons, images): cache-first with background populate.
   const isStaticAsset =
     url.pathname.includes('/canvaskit/') ||
     url.pathname.includes('/assets/') ||
-    url.pathname.includes('/icons/');
+    url.pathname.includes('/icons/') ||
+    url.pathname.endsWith('.wasm') ||
+    url.pathname.endsWith('.ttf') ||
+    url.pathname.endsWith('.otf') ||
+    url.pathname.endsWith('.png');
 
   if (isStaticAsset) {
     event.respondWith(

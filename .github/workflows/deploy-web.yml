@@ -39,11 +39,18 @@ jobs:
       - name: Run tests
         run: flutter test
 
-      - name: Build Flutter Web (Offline PWA)
+      - name: Build Flutter Web (Offline PWA + Supabase Cloud)
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          SUPABASE_GYM_CODE: ${{ vars.SUPABASE_GYM_CODE }}
         run: |
           flutter build web --release \
             --no-web-resources-cdn \
-            --base-href "/${{ github.event.repository.name }}/"
+            --base-href "/${{ github.event.repository.name }}/" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            --dart-define=SUPABASE_GYM_CODE="${SUPABASE_GYM_CODE:-default}"
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

@@ -6,10 +6,10 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="GymBabe - Aplikasi pembukuan pemasukan dan pengeluaran gym.">
+  <meta name="description" content="GymBabe POS & Management - Aplikasi kasir dan pembukuan gym dengan mode offline IndexedDB & Supabase Cloud.">
   <meta name="theme-color" content="#4A7C59">
 
-  <!-- iOS / PWA meta tags & icons -->
+  <!-- iOS / Desktop PWA meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -19,11 +19,67 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>GymBabe</title>
+  <title>GymBabe POS &amp; Management</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #FAF6F0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #gymbabe-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background-color: #FAF6F0;
+      color: #2E3230;
+      z-index: 9999;
+      transition: opacity 180ms ease-out;
+    }
+    #gymbabe-splash .badge {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: #4A7C59;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 22px;
+      letter-spacing: -0.5px;
+    }
+    #gymbabe-splash .title {
+      font-weight: 700;
+      font-size: 16px;
+    }
+    #gymbabe-splash .sub {
+      font-size: 12px;
+      color: #686D68;
+    }
+  </style>
 </head>
 <body>
+  <div id="gymbabe-splash" aria-label="Memuat GymBabe">
+    <div class="badge">GB</div>
+    <div class="title">GymBabe POS</div>
+    <div class="sub">Menyiapkan data lokal &amp; kasir...</div>
+  </div>
   <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('gymbabe-splash');
+      if (splash) {
+        splash.style.opacity = '0';
+        setTimeout(function () { splash.remove(); }, 200);
+      }
+    });
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js').catch(function (err) {

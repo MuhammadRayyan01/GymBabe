@@ -11,6 +11,18 @@ const cCard = Color(0xFFF4EFE5);
 const cLine = Color(0xFFE6DFD0);
 const cTint = Color(0x264A7C59);
 
+// Status jaringan & sync
+const cOnlineBg = Color(0xFFE3F2E8);
+const cOnlineFg = Color(0xFF1F6B3B);
+const cOfflineBg = Color(0xFFFFF1D6);
+const cOfflineFg = Color(0xFF9A5B00);
+const cOfflineBorder = Color(0xFFE6A23C);
+const cSyncBg = Color(0xFFE3EEF5);
+const cSyncFg = Color(0xFF205A7A);
+
+const double kMobileBreakpoint = 768.0;
+const double kDesktopPosBreakpoint = 1024.0;
+
 const methodLabel = {'cash': 'Tunai', 'transfer': 'Transfer', 'card': 'Kartu', 'other': 'Lainnya'};
 
 TextStyle headline(double size) => TextStyle(

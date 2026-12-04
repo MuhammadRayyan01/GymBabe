@@ -4,22 +4,93 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_gym_babe/app_shell.dart';
 import 'package:flutter_gym_babe/services/backup_service.dart';
+import 'package:flutter_gym_babe/services/gym_store.dart';
 import 'package:flutter_gym_babe/services/local_store.dart';
 
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    GymStore.instance.resetForTest();
   });
 
-  testWidgets('AppShell renders offline navigation with Backup tab and no login/logout', (WidgetTester tester) async {
+  testWidgets('Desktop POS layout (>= 1024px) renders fixed sidebar, quick search, network badge, and zero-spinner tabs', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(const MaterialApp(home: AppShell()));
     await tester.pumpAndSettle();
 
+    expect(find.text('OPERASIONAL KASIR'), findsOneWidget);
     expect(find.text('Dashboard & Katalog'), findsWidgets);
     expect(find.text('Input Data'), findsOneWidget);
     expect(find.text('Backup & Data'), findsOneWidget);
-    expect(find.text('Masuk ke GymBabe'), findsNothing);
-    expect(find.byIcon(Icons.logout), findsNothing);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.textContaining('Online'), findsWidgets);
+
+    // Switch to Input Data & Backup & Data without any full-screen spinner
+    await tester.tap(find.text('Input Data'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Simpan Transaksi'), findsOneWidget);
+
+    await tester.tap(find.text('Backup & Data'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Hubungkan Supabase'), findsOneWidget);
+
+    // Simulate offline transition -> shows Mode Offline indicator cleanly without crashing
+    GymStore.instance.setOnlineForTest(false);
+    await tester.pump();
+    expect(find.textContaining('Mode Offline'), findsWidgets);
+  });
+
+  testWidgets('Mobile layout (< 768px) renders Bottom NavigationBar and offline banner when offline', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const MaterialApp(home: AppShell()));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('OPERASIONAL KASIR'), findsNothing);
+
+    GymStore.instance.setOnlineForTest(false);
+    await tester.pump();
+    expect(find.textContaining('Mode Offline - Menampilkan data terakhir'), findsOneWidget);
+  });
+
+  test('GymStore optimistic createEntry, quickSearch, and voidEntry update state immediately', () async {
+    await GymStore.instance.init();
+    final barangCat = GymStore.instance.categories.firstWhere((c) => c['tracks_margin'] == true);
+
+    final created = await GymStore.instance.createEntry({
+      'direction': 'income',
+      'category_id': barangCat['id'],
+      'amount': 90000,
+      'occurred_at': DateTime.now().toIso8601String(),
+      'payment_method': 'cash',
+      'description': 'Beli Whey Coklat',
+      'items': [
+        {
+          'item_name': 'Whey Isolate',
+          'quantity': 1,
+          'unit_revenue': 90000,
+          'unit_cost': 60000,
+        }
+      ],
+    });
+
+    expect(GymStore.instance.entries.length, 1);
+    expect(GymStore.instance.matchesQuickSearch(created, 'whey'), isTrue);
+    expect(GymStore.instance.matchesQuickSearch(created, 'tidak-ada'), isFalse);
+
+    await GymStore.instance.voidEntry('${created['id']}');
+    expect(GymStore.instance.entries, isEmpty);
   });
 
   test('LocalStore stamps created_at separately from occurred_at and calculates summary', () async {
@@ -63,6 +134,8 @@ void main() {
         'amount': 200000,
         'occurred_at': DateTime(2026, 11, 29, 9, 0).toIso8601String(),
         'payment_method': 'transfer',
+        'member_type': 'Member Baru',
+        'member_ktp': '3578010101990001',
         'description': 'Member Bulanan Budi',
       },
       nowOverride: DateTime(2026, 11, 29, 9, 5),
@@ -87,8 +160,8 @@ void main() {
     expect(summary['total_income'], 300000);
     expect(summary['total_expenses'], 50000);
     expect(summary['cash_net'], 250000);
-    expect(summary['product_gross_profit'], 30000); // 2 * (50000 - 35000)
-    expect(summary['estimated_profit'], 180000); // 200000 + 30000 - 50000
+    expect(summary['product_gross_profit'], 30000);
+    expect(summary['estimated_profit'], 180000);
   });
 
   test('BackupService JSON and Excel round-trip preserves entries, items, and created_at', () async {
@@ -116,13 +189,11 @@ void main() {
       nowOverride: inputTime,
     );
 
-    // JSON round-trip
     final jsonBytes = await BackupService.instance.buildJsonBytes();
     final parsedJson = BackupService.instance.parseJsonBackup(jsonBytes);
     expect(parsedJson.entries.length, 1);
     expect(parsedJson.entries.first['created_at'], inputTime.toIso8601String());
 
-    // Excel round-trip
     final excelBytes = await BackupService.instance.buildExcelBytes();
     final parsedExcel = BackupService.instance.parseExcelBackup(excelBytes);
     expect(parsedExcel.entries.length, 1);
@@ -131,7 +202,6 @@ void main() {
     expect(restoredCreated.minute, 20);
     expect((parsedExcel.entries.first['items'] as List).first['item_name'], 'Creatine');
 
-    // Clear and restore from Excel
     final res = await LocalStore.instance.importData(
       incomingEntries: parsedExcel.entries,
       replace: true,

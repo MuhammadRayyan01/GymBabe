@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/gym_store.dart';
 import '../services/local_store.dart';
 import '../theme.dart';
 import '../widgets/entry_detail_dialog.dart';
@@ -53,6 +54,7 @@ class InputPage extends StatefulWidget {
 }
 
 class _InputPageState extends State<InputPage> {
+  final _store = GymStore.instance;
   final Map<int, GlobalKey<FormState>> _formKeys = {};
   final _fallbackFormKey = GlobalKey<FormState>();
   final Map<int, _CategoryDraft> _drafts = {};
@@ -60,18 +62,12 @@ class _InputPageState extends State<InputPage> {
 
   String _direction = 'income';
   int? _categoryId;
-  List<Map<String, dynamic>> _categories = [];
-  List<Map<String, dynamic>> _entries = [];
-  Set<String> _knownMemberKtps = {};
-  Map<String, dynamic>? _summary;
-  bool _loading = true;
   bool _saving = false;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _refresh();
+    _syncDefaultCategory();
   }
 
   @override
@@ -81,6 +77,18 @@ class _InputPageState extends State<InputPage> {
     }
     _fallbackDraft.dispose();
     super.dispose();
+  }
+
+  List<Map<String, dynamic>> get _availableCategories =>
+      _store.categories.where((c) => c['direction'] == _direction).toList();
+
+  void _syncDefaultCategory() {
+    final avail = _availableCategories;
+    if (avail.isEmpty) {
+      _categoryId = null;
+    } else if (!avail.any((c) => c['id'] == _categoryId)) {
+      _categoryId = avail.first['id'] as int;
+    }
   }
 
   GlobalKey<FormState> get _activeFormKey {
@@ -95,19 +103,14 @@ class _InputPageState extends State<InputPage> {
     return _drafts.putIfAbsent(id, _CategoryDraft.new);
   }
 
-  List<Map<String, dynamic>> get _availableCategories => _categories
-      .where((category) => category['direction'] == _direction)
-      .toList();
-
   Map<String, dynamic>? get _selectedCategory {
     for (final category in _availableCategories) {
       if (category['id'] == _categoryId) return category;
     }
-    return null;
+    return _availableCategories.isEmpty ? null : _availableCategories.first;
   }
 
-  bool get _isMembership =>
-      _direction == 'income' && _selectedCategory?['name'] == 'Membership';
+  bool get _isMembership => _direction == 'income' && _selectedCategory?['name'] == 'Membership';
 
   bool get _usesItemPricing {
     final category = _selectedCategory;
@@ -117,21 +120,22 @@ class _InputPageState extends State<InputPage> {
     return _direction == 'expense' && (name == 'Peralatan' || name == 'Persediaan');
   }
 
-  double get _parsedQuantity =>
-      double.tryParse(_draft.quantity.text.replaceAll(',', '.').trim()) ?? 0;
+  double get _parsedQuantity => double.tryParse(_draft.quantity.text.replaceAll(',', '.').trim()) ?? 0;
 
   List<Map<String, dynamic>> get _filteredEntries {
     final selected = _selectedCategory;
     if (selected == null) return const [];
     final selectedId = selected['id'];
     final selectedName = '${selected['name'] ?? ''}'.trim().toLowerCase();
-    final matched = _entries.where((entry) {
+    final matched = _store.entries.where((entry) {
       if (entry['direction'] != _direction) return false;
       final cat = entry['category'] as Map?;
       final catId = entry['category_id'] ?? cat?['id'];
       final catName = '${cat?['name'] ?? ''}'.trim().toLowerCase();
-      if (selectedId != null && catId == selectedId) return true;
-      return selectedName.isNotEmpty && catName == selectedName;
+      final sameCategory =
+          (selectedId != null && catId == selectedId) || (selectedName.isNotEmpty && catName == selectedName);
+      if (!sameCategory) return false;
+      return _store.matchesQuickSearch(entry);
     }).toList();
     return matched.length > 100 ? matched.sublist(0, 100) : matched;
   }
@@ -147,7 +151,7 @@ class _InputPageState extends State<InputPage> {
         }
         return;
       }
-      final matched = _knownMemberKtps.contains(ktp);
+      final matched = _store.knownMemberKtps.contains(ktp);
       draft.ktpMatched = matched;
       if (!draft.memberTypeManualOverride) {
         draft.memberType = matched ? 'Member Lama' : 'Member Baru';
@@ -155,39 +159,11 @@ class _InputPageState extends State<InputPage> {
     });
   }
 
-  Future<void> _refresh() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final results = await Future.wait([
-        LocalStore.instance.categories(),
-        LocalStore.instance.entries(all: true),
-        LocalStore.instance.summary(),
-        LocalStore.instance.knownMemberKtps(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _categories = results[0] as List<Map<String, dynamic>>;
-        _entries = results[1] as List<Map<String, dynamic>>;
-        _summary = results[2] as Map<String, dynamic>;
-        _knownMemberKtps = results[3] as Set<String>;
-        if (!_availableCategories.any((category) => category['id'] == _categoryId)) {
-          _categoryId = _availableCategories.isEmpty ? null : _availableCategories.first['id'] as int;
-        }
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
   Future<void> _changeDirection(String value) async {
     setState(() {
       _direction = value;
-      _categoryId = _availableCategories.isEmpty ? null : _availableCategories.first['id'] as int;
+      final avail = _availableCategories;
+      _categoryId = avail.isEmpty ? null : avail.first['id'] as int;
     });
   }
 
@@ -204,9 +180,7 @@ class _InputPageState extends State<InputPage> {
     if (_skipInputConfirmForSession) return true;
     var dontAskAgain = false;
     final method = methodLabel[draft.paymentMethod] ?? draft.paymentMethod;
-    final qtyText = quantity == quantity.roundToDouble()
-        ? '${quantity.round()}'
-        : quantity.toStringAsFixed(2);
+    final qtyText = quantity == quantity.roundToDouble() ? '${quantity.round()}' : quantity.toStringAsFixed(2);
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -277,7 +251,7 @@ class _InputPageState extends State<InputPage> {
                     activeColor: cPrimary,
                     dense: true,
                     title: const Text(
-                      'Jangan tampilkan konfirmasi untuk login saat ini',
+                      'Jangan tampilkan konfirmasi untuk sesi saat ini',
                       style: TextStyle(fontSize: 13, color: cText),
                     ),
                   ),
@@ -286,10 +260,7 @@ class _InputPageState extends State<InputPage> {
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Batal'),
-            ),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
             FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: cPrimary),
               onPressed: () => Navigator.pop(context, true),
@@ -312,18 +283,11 @@ class _InputPageState extends State<InputPage> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: 120,
-              child: Text(label, style: const TextStyle(fontSize: 12.5, color: cSub)),
-            ),
+            SizedBox(width: 120, child: Text(label, style: const TextStyle(fontSize: 12.5, color: cSub))),
             Expanded(
               child: Text(
                 value,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-                  color: cText,
-                ),
+                style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w500, color: cText),
               ),
             ),
           ],
@@ -334,7 +298,7 @@ class _InputPageState extends State<InputPage> {
     if (!(_activeFormKey.currentState?.validate() ?? false)) return;
     final category = _selectedCategory;
     if (category == null) {
-      _message('Kategori tidak tersedia. Periksa koneksi dan muat ulang.');
+      _message('Kategori tidak tersedia.');
       return;
     }
     final draft = _draft;
@@ -345,9 +309,7 @@ class _InputPageState extends State<InputPage> {
       _message('Kuantitas harus lebih dari 0 dan tidak boleh negatif.');
       return;
     }
-    final amount = usesItemPricing
-        ? (unitPrice * quantity).round()
-        : _integer(draft.amount.text);
+    final amount = usesItemPricing ? (unitPrice * quantity).round() : _integer(draft.amount.text);
     if (amount < 1) {
       _message('Jumlah transaksi harus lebih dari 0.');
       return;
@@ -389,10 +351,11 @@ class _InputPageState extends State<InputPage> {
 
     setState(() => _saving = true);
     try {
-      final created = await LocalStore.instance.createEntry(payload);
+      // Optimistic UI: langsung tersimpan di memori + IndexedDB dan sync background ke Supabase
+      final created = await _store.createEntry(payload);
       draft.clear();
-      await _refresh();
-      _message('Transaksi tersimpan (diinput ${shortTime(created['created_at']?.toString())}).');
+      final offlineNote = _store.isCloudConfigured && !_store.isOnline ? ' • masuk antrean sync offline' : '';
+      _message('Transaksi tersimpan (${shortTime(created['created_at']?.toString())})$offlineNote.');
     } catch (e) {
       _message(e.toString());
     } finally {
@@ -420,12 +383,15 @@ class _InputPageState extends State<InputPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        backgroundColor: cBg,
         title: const Text('Batalkan transaksi?'),
-        content: Text('Transaksi "${entry['description']}" senilai ${money(entry['amount'])} akan dibatalkan dan tidak dihitung di laporan.'),
+        content: Text(
+          'Transaksi "${entry['description']}" senilai ${money(entry['amount'])} akan dibatalkan dan tidak dihitung di laporan.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Tidak')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB45345)),
+            style: FilledButton.styleFrom(backgroundColor: cExpense),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Ya, batalkan'),
           ),
@@ -434,8 +400,7 @@ class _InputPageState extends State<InputPage> {
     );
     if (confirmed != true) return;
     try {
-      await LocalStore.instance.voidEntry('${entry['id']}');
-      await _refresh();
+      await _store.voidEntry('${entry['id']}');
       _message('Entri dibatalkan.');
     } catch (e) {
       _message(e.toString());
@@ -447,78 +412,149 @@ class _InputPageState extends State<InputPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: cBg,
-        appBar: AppBar(
-          title: const Text('GymBabe • Input Data'),
-          backgroundColor: cBg,
-          actions: [
-            IconButton(onPressed: _loading ? null : _refresh, tooltip: 'Muat ulang', icon: const Icon(Icons.refresh)),
-          ],
-        ),
-        body: _loading && _summary == null
-            ? const Center(child: CircularProgressIndicator())
-            : RefreshIndicator(
-                onRefresh: _refresh,
-                child: LayoutBuilder(builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 850;
-                  final formWidget = KeyedSubtree(key: widget.tourKeys?.inputForm, child: _entryForm());
-                  final historyWidget = KeyedSubtree(key: widget.tourKeys?.inputHistory, child: _history());
-                  return SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_error != null) _errorCard(_error!),
-                        if (_summary != null) _summaryCards(constraints.maxWidth),
-                        const SizedBox(height: 20),
-                        wide
-                            ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Expanded(child: formWidget),
-                                const SizedBox(width: 20),
-                                Expanded(child: historyWidget),
-                              ])
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [formWidget, const SizedBox(height: 20), historyWidget],
-                              ),
-                      ],
-                    ),
-                  );
-                }),
-              ),
-      );
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _store,
+      builder: (context, _) {
+        _syncDefaultCategory();
+        return RefreshIndicator(
+          onRefresh: () => _store.isCloudConfigured
+              ? _store.syncWithCloud(silent: true)
+              : _store.refreshFromLocal(alsoSyncCloud: false),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final isMobile = width < kMobileBreakpoint;
+              final isDesktopPos = width >= kDesktopPosBreakpoint;
+              final wideSplit = width >= 900;
 
-  Widget _summaryCards(double width) {
-    final wide = width >= 850, n = wide ? 4 : 2;
-    final w = ((width - 40 - 12 * (n - 1)) / n).floorToDouble();
-    final data = _summary!;
+              final formWidget = KeyedSubtree(key: widget.tourKeys?.inputForm, child: _entryForm(isDesktopPos: isDesktopPos));
+              final historyWidget = KeyedSubtree(
+                key: widget.tourKeys?.inputHistory,
+                child: _history(isMobile: isMobile, isDesktopPos: isDesktopPos),
+              );
+
+              return SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.all(isDesktopPos ? 16 : 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _summaryStrip(width, isDesktopPos: isDesktopPos),
+                    const SizedBox(height: 14),
+                    if (wideSplit)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(width: isDesktopPos ? 420 : 370, child: formWidget),
+                          const SizedBox(width: 14),
+                          Expanded(child: historyWidget),
+                        ],
+                      )
+                    else
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          formWidget,
+                          const SizedBox(height: 14),
+                          historyWidget,
+                        ],
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _summaryStrip(double width, {required bool isDesktopPos}) {
+    final data = _store.monthSummary;
     final cards = [
-      ('Pemasukan', data['total_income'], Icons.south_west, cPrimary),
-      ('Pengeluaran', data['total_expenses'], Icons.north_east, const Color(0xFFB45345)),
-      ('Kas bersih', data['cash_net'], Icons.account_balance_wallet_outlined, cText),
-      ('Estimasi laba', data['estimated_profit'], Icons.trending_up, const Color(0xFF826B34)),
+      ('Pemasukan Bulan Ini', data['total_income'], Icons.south_west, cPrimary),
+      ('Pengeluaran Bulan Ini', data['total_expenses'], Icons.north_east, cExpense),
+      ('Kas Bersih', data['cash_net'], Icons.account_balance_wallet_outlined, cText),
+      ('Estimasi Laba', data['estimated_profit'], Icons.trending_up, cTertiary),
     ];
+
+    if (isDesktopPos) {
+      return Row(
+        children: [
+          for (var i = 0; i < cards.length; i++) ...[
+            if (i > 0) const SizedBox(width: 12),
+            Expanded(
+              child: Card(
+                margin: EdgeInsets.zero,
+                elevation: 0,
+                color: cCard,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: const BorderSide(color: cLine),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Row(
+                    children: [
+                      Icon(cards[i].$3, size: 18, color: cards[i].$4),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(cards[i].$1, style: const TextStyle(fontSize: 11, color: cSub)),
+                            Text(
+                              money(cards[i].$2),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: cards[i].$4),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    final n = width >= 640 ? 4 : 2;
+    final w = ((width - 28 - 10 * (n - 1)) / n).clamp(130.0, 420.0);
     return Wrap(
-      spacing: 12,
-      runSpacing: 12,
+      spacing: 10,
+      runSpacing: 10,
       children: [
         for (final card in cards)
           SizedBox(
             width: w,
             child: Card(
               margin: EdgeInsets.zero,
+              elevation: 0,
               color: cCard,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: const BorderSide(color: cLine),
+              ),
               child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Icon(card.$3, color: card.$4),
-                  const SizedBox(height: 10),
-                  Text(card.$1, style: const TextStyle(color: cSub)),
-                  const SizedBox(height: 4),
-                  Text(money(card.$2), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: cText)),
-                ]),
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(card.$3, size: 18, color: card.$4),
+                    const SizedBox(height: 6),
+                    Text(card.$1, style: const TextStyle(fontSize: 11, color: cSub)),
+                    const SizedBox(height: 2),
+                    Text(
+                      money(card.$2),
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: card.$4),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -526,210 +562,460 @@ class _InputPageState extends State<InputPage> {
     );
   }
 
-  Widget _entryForm() {
+  Widget _entryForm({required bool isDesktopPos}) {
     final draft = _draft;
     final categoryName = '${_selectedCategory?['name'] ?? ''}'.trim();
+    final calcTotal = _usesItemPricing ? (_integer(draft.unitPrice.text) * _parsedQuantity).round() : 0;
+
     return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
       color: cCard,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: cLine)),
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.all(isDesktopPos ? 16 : 16),
         child: Form(
           key: _activeFormKey,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(
-              categoryName.isEmpty ? 'Catat transaksi' : 'Catat $categoryName',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'income', label: Text('Pemasukan'), icon: Icon(Icons.add)),
-                ButtonSegment(value: 'expense', label: Text('Pengeluaran'), icon: Icon(Icons.remove)),
-              ],
-              selected: {_direction},
-              onSelectionChanged: (value) => _changeDirection(value.first),
-            ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<int>(
-              key: ValueKey('cat_${_direction}_${_availableCategories.length}_$_categoryId'),
-              initialValue: _categoryId,
-              decoration: const InputDecoration(labelText: 'Kategori', border: OutlineInputBorder()),
-              items: [for (final category in _availableCategories) DropdownMenuItem(value: category['id'] as int, child: Text('${category['name']}'))],
-              onChanged: (value) => setState(() => _categoryId = value),
-              validator: (value) => value == null ? 'Pilih kategori' : null,
-            ),
-            if (_isMembership) ...[
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: draft.memberKtp,
-                maxLength: 16,
-                decoration: InputDecoration(
-                  labelText: 'Nomor KTP (16 digit)',
-                  border: const OutlineInputBorder(),
-                  helperMaxLines: 2,
-                  helperText: draft.ktpMatched == true
-                      ? 'KTP terdaftar di database • otomatis terdeteksi Member Lama'
-                      : draft.ktpMatched == false
-                          ? 'KTP belum terdaftar • otomatis terdeteksi Member Baru'
-                          : 'Masukkan 16 digit angka KTP untuk cek Member Lama / Baru otomatis',
-                  helperStyle: TextStyle(
-                    color: draft.ktpMatched == true ? cPrimary : cSub,
-                    fontWeight: draft.ktpMatched == true ? FontWeight.w600 : FontWeight.normal,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      categoryName.isEmpty ? 'Catat Transaksi Kasir' : 'Catat $categoryName',
+                      style: headline(17),
+                    ),
                   ),
-                ),
-                keyboardType: TextInputType.number,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(16),
+                  if (_store.isCloudConfigured && !_store.isOnline)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: cOfflineBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: cOfflineBorder),
+                      ),
+                      child: const Text(
+                        'Antrean Offline',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: cOfflineFg),
+                      ),
+                    ),
                 ],
-                onChanged: _onKtpChanged,
-                validator: (value) {
-                  final raw = (value ?? '').trim();
-                  if (raw.isEmpty) return 'Nomor KTP wajib diisi';
-                  if (!RegExp(r'^[0-9]+$').hasMatch(raw)) {
-                    return 'Nomor KTP hanya boleh berisi angka';
-                  }
-                  if (raw.length != 16) {
-                    return 'Nomor KTP harus tepat 16 digit';
-                  }
-                  return null;
-                },
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('member_type_${_categoryId}_${draft.memberType}'),
-                initialValue: draft.memberType,
-                decoration: const InputDecoration(labelText: 'Status member', border: OutlineInputBorder()),
-                items: const [
-                  DropdownMenuItem(value: 'Member Lama', child: Text('Member Lama')),
-                  DropdownMenuItem(value: 'Member Baru', child: Text('Member Baru')),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'income', label: Text('Pemasukan'), icon: Icon(Icons.add, size: 16)),
+                  ButtonSegment(value: 'expense', label: Text('Pengeluaran'), icon: Icon(Icons.remove, size: 16)),
                 ],
-                onChanged: (value) => setState(() {
-                  draft.memberType = value ?? 'Member Baru';
-                  draft.memberTypeManualOverride = true;
-                }),
-              ),
-            ],
-            if (_usesItemPricing) ...[
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: draft.itemName,
-                decoration: const InputDecoration(labelText: 'Nama barang', border: OutlineInputBorder()),
-                validator: (value) => value == null || value.trim().isEmpty ? 'Nama barang wajib diisi' : null,
+                selected: {_direction},
+                onSelectionChanged: (value) => _changeDirection(value.first),
               ),
               const SizedBox(height: 12),
-              TextFormField(
-                controller: draft.unitPrice,
-                decoration: const InputDecoration(labelText: 'Harga barang (Rp)', border: OutlineInputBorder(), prefixText: 'Rp '),
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                validator: (value) => _integer(value ?? '') < 1 ? 'Harga barang harus lebih dari 0' : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: draft.quantity,
-                decoration: const InputDecoration(labelText: 'Kuantitas', border: OutlineInputBorder()),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [
-                  TextInputFormatter.withFunction((oldValue, newValue) {
-                    final text = newValue.text;
-                    if (text.isEmpty) return newValue;
-                    return RegExp(r'^\d*([.,]\d*)?$').hasMatch(text) ? newValue : oldValue;
-                  }),
-                ],
-                validator: (value) {
-                  final raw = (value ?? '').trim();
-                  if (raw.isEmpty) return 'Kuantitas wajib diisi';
-                  if (raw.contains('-')) return 'Kuantitas tidak boleh negatif';
-                  final qty = double.tryParse(raw.replaceAll(',', '.'));
-                  if (qty == null) return 'Format kuantitas tidak valid';
-                  if (qty < 0) return 'Kuantitas tidak boleh negatif';
-                  if (qty == 0) return 'Kuantitas harus lebih dari 0';
-                  return null;
-                },
-              ),
-            ] else ...[
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: draft.amount,
-                decoration: const InputDecoration(labelText: 'Jumlah (Rp)', border: OutlineInputBorder(), prefixText: 'Rp '),
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                validator: (value) => _integer(value ?? '') < 1 ? 'Jumlah harus lebih dari 0' : null,
-              ),
-            ],
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              key: ValueKey('pay_${_categoryId}_${draft.paymentMethod}'),
-              initialValue: draft.paymentMethod,
-              decoration: const InputDecoration(labelText: 'Metode pembayaran', border: OutlineInputBorder()),
-              items: const [
-                DropdownMenuItem(value: 'cash', child: Text('Tunai')),
-                DropdownMenuItem(value: 'transfer', child: Text('Transfer')),
-                DropdownMenuItem(value: 'card', child: Text('Kartu')),
-                DropdownMenuItem(value: 'other', child: Text('Lainnya')),
-              ],
-              onChanged: (value) => setState(() => draft.paymentMethod = value ?? 'cash'),
-            ),
-            const SizedBox(height: 12),
-            InkWell(
-              onTap: _pickDate,
-              borderRadius: BorderRadius.circular(4),
-              child: InputDecorator(
+              DropdownButtonFormField<int>(
+                key: ValueKey('cat_${_direction}_${_availableCategories.length}_$_categoryId'),
+                initialValue: _categoryId,
+                isDense: true,
                 decoration: const InputDecoration(
-                  labelText: 'Tanggal transaksi',
+                  labelText: 'Kategori',
                   border: OutlineInputBorder(),
-                  suffixIcon: Icon(Icons.calendar_today_outlined),
+                  filled: true,
+                  fillColor: cBg,
                 ),
-                child: Text(shortDate(draft.occurredAt.toIso8601String())),
+                items: [
+                  for (final category in _availableCategories)
+                    DropdownMenuItem(value: category['id'] as int, child: Text('${category['name']}')),
+                ],
+                onChanged: (value) => setState(() => _categoryId = value),
+                validator: (value) => value == null ? 'Pilih kategori' : null,
               ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: draft.description,
-              decoration: const InputDecoration(labelText: 'Keterangan', border: OutlineInputBorder()),
-              maxLines: 2,
-              validator: (value) => value == null || value.trim().isEmpty ? 'Keterangan wajib diisi' : null,
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _saving || _availableCategories.isEmpty ? null : _save,
-              icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.save_outlined),
-              label: const Text('Simpan transaksi'),
-              style: FilledButton.styleFrom(backgroundColor: cPrimary, padding: const EdgeInsets.all(16)),
-            ),
-          ]),
+              if (_isMembership) ...[
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: draft.memberKtp,
+                  maxLength: 16,
+                  decoration: InputDecoration(
+                    labelText: 'Nomor KTP (16 digit)',
+                    border: const OutlineInputBorder(),
+                    filled: true,
+                    fillColor: cBg,
+                    isDense: true,
+                    helperMaxLines: 2,
+                    helperText: draft.ktpMatched == true
+                        ? 'KTP terdaftar • otomatis terdeteksi Member Lama'
+                        : draft.ktpMatched == false
+                            ? 'KTP belum terdaftar • otomatis terdeteksi Member Baru'
+                            : '16 digit angka KTP untuk cek Member Lama / Baru otomatis',
+                    helperStyle: TextStyle(
+                      fontSize: 11,
+                      color: draft.ktpMatched == true ? cPrimary : cSub,
+                      fontWeight: draft.ktpMatched == true ? FontWeight.w600 : FontWeight.normal,
+                    ),
+                  ),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(16),
+                  ],
+                  onChanged: _onKtpChanged,
+                  validator: (value) {
+                    final raw = (value ?? '').trim();
+                    if (raw.isEmpty) return 'Nomor KTP wajib diisi';
+                    if (!RegExp(r'^[0-9]+$').hasMatch(raw)) return 'Nomor KTP hanya boleh berisi angka';
+                    if (raw.length != 16) return 'Nomor KTP harus tepat 16 digit';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('member_type_${_categoryId}_${draft.memberType}'),
+                  initialValue: draft.memberType,
+                  isDense: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Status member',
+                    border: OutlineInputBorder(),
+                    filled: true,
+                    fillColor: cBg,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'Member Lama', child: Text('Member Lama')),
+                    DropdownMenuItem(value: 'Member Baru', child: Text('Member Baru')),
+                  ],
+                  onChanged: (value) => setState(() {
+                    draft.memberType = value ?? 'Member Baru';
+                    draft.memberTypeManualOverride = true;
+                  }),
+                ),
+              ],
+              if (_usesItemPricing) ...[
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: draft.itemName,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama barang',
+                    border: OutlineInputBorder(),
+                    filled: true,
+                    fillColor: cBg,
+                    isDense: true,
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty ? 'Nama barang wajib diisi' : null,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        controller: draft.unitPrice,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Harga (Rp)',
+                          border: OutlineInputBorder(),
+                          prefixText: 'Rp ',
+                          filled: true,
+                          fillColor: cBg,
+                          isDense: true,
+                        ),
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        validator: (value) => _integer(value ?? '') < 1 ? 'Harga > 0' : null,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        controller: draft.quantity,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Qty',
+                          border: OutlineInputBorder(),
+                          filled: true,
+                          fillColor: cBg,
+                          isDense: true,
+                        ),
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [
+                          TextInputFormatter.withFunction((oldValue, newValue) {
+                            final text = newValue.text;
+                            if (text.isEmpty) return newValue;
+                            return RegExp(r'^\d*([.,]\d*)?$').hasMatch(text) ? newValue : oldValue;
+                          }),
+                        ],
+                        validator: (value) {
+                          final raw = (value ?? '').trim();
+                          if (raw.isEmpty) return 'Wajib diisi';
+                          final qty = double.tryParse(raw.replaceAll(',', '.'));
+                          if (qty == null || qty <= 0) return 'Qty > 0';
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                if (calcTotal > 0) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: cTint,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Total Otomatis', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cPrimary)),
+                        Text(money(calcTotal), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: cPrimary)),
+                      ],
+                    ),
+                  ),
+                ],
+              ] else ...[
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: draft.amount,
+                  decoration: const InputDecoration(
+                    labelText: 'Jumlah (Rp)',
+                    border: OutlineInputBorder(),
+                    prefixText: 'Rp ',
+                    filled: true,
+                    fillColor: cBg,
+                    isDense: true,
+                  ),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  validator: (value) => _integer(value ?? '') < 1 ? 'Jumlah harus lebih dari 0' : null,
+                ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey('pay_${_categoryId}_${draft.paymentMethod}'),
+                      initialValue: draft.paymentMethod,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Metode',
+                        border: OutlineInputBorder(),
+                        filled: true,
+                        fillColor: cBg,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'cash', child: Text('Tunai')),
+                        DropdownMenuItem(value: 'transfer', child: Text('Transfer')),
+                        DropdownMenuItem(value: 'card', child: Text('Kartu')),
+                        DropdownMenuItem(value: 'other', child: Text('Lainnya')),
+                      ],
+                      onChanged: (value) => setState(() => draft.paymentMethod = value ?? 'cash'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: InkWell(
+                      onTap: _pickDate,
+                      borderRadius: BorderRadius.circular(4),
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'Tanggal',
+                          border: OutlineInputBorder(),
+                          filled: true,
+                          fillColor: cBg,
+                          isDense: true,
+                          suffixIcon: Icon(Icons.calendar_today_outlined, size: 17),
+                        ),
+                        child: Text(shortDate(draft.occurredAt.toIso8601String()), style: const TextStyle(fontSize: 13)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: draft.description,
+                decoration: const InputDecoration(
+                  labelText: 'Keterangan',
+                  border: OutlineInputBorder(),
+                  filled: true,
+                  fillColor: cBg,
+                  isDense: true,
+                ),
+                maxLines: 2,
+                validator: (value) => value == null || value.trim().isEmpty ? 'Keterangan wajib diisi' : null,
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: _saving || _availableCategories.isEmpty ? null : _save,
+                icon: _saving
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.save_outlined, size: 18),
+                label: const Text('Simpan Transaksi'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: cPrimary,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _history() {
+  Widget _history({required bool isMobile, required bool isDesktopPos}) {
     final categoryName = '${_selectedCategory?['name'] ?? ''}'.trim();
     final entries = _filteredEntries;
     return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
       color: cCard,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(
-            categoryName.isEmpty ? 'Riwayat transaksi' : 'Riwayat $categoryName',
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: cLine)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    categoryName.isEmpty ? 'Riwayat Transaksi' : 'Riwayat $categoryName',
+                    style: headline(16),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: cBg,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: cLine),
+                  ),
+                  child: Text(
+                    '${entries.length} entri',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cSub),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
+          const Divider(height: 1, color: cLine),
           if (entries.isEmpty)
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(24),
               child: Center(
                 child: Text(
                   categoryName.isEmpty ? 'Belum ada transaksi.' : 'Belum ada transaksi $categoryName.',
-                  style: const TextStyle(color: cSub),
+                  style: const TextStyle(color: cSub, fontSize: 13),
                 ),
               ),
             )
+          else if (isMobile)
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                children: [
+                  for (var i = 0; i < entries.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, color: cLine),
+                    _historyTile(entries[i]),
+                  ],
+                ],
+              ),
+            )
           else
-            for (final entry in entries) _historyTile(entry),
-        ]),
+            LayoutBuilder(
+              builder: (context, c) => SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: c.maxWidth),
+                  child: DataTable(
+                    showCheckboxColumn: false,
+                    headingRowHeight: 34,
+                    dataRowMinHeight: 38,
+                    dataRowMaxHeight: 46,
+                    columnSpacing: 14,
+                    horizontalMargin: 14,
+                    headingRowColor: const WidgetStatePropertyAll(Color(0xFFEBE4D6)),
+                    headingTextStyle: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: .7,
+                      color: cText,
+                    ),
+                    dataTextStyle: const TextStyle(fontSize: 12.5, color: cText),
+                    columns: [
+                      const DataColumn(label: Text('DETAIL / KETERANGAN')),
+                      if (_isMembership) const DataColumn(label: Text('KTP / STATUS')),
+                      const DataColumn(label: Text('JUMLAH'), numeric: true),
+                      const DataColumn(label: Text('METODE')),
+                      const DataColumn(label: Text('WAKTU DIINPUT')),
+                      const DataColumn(label: Text('AKSI')),
+                    ],
+                    rows: [
+                      for (final entry in entries.take(25))
+                        DataRow(
+                          onSelectChanged: (_) => showEntryDetailDialog(context, entry),
+                          cells: [
+                            DataCell(
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 210),
+                                child: Text(
+                                  entryItemSummary(entry).isNotEmpty
+                                      ? '${entryItemSummary(entry)} — ${entry['description']}'
+                                      : '${entry['description']}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ),
+                            if (_isMembership)
+                              DataCell(
+                                Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('${entry['member_type'] ?? '-'}',
+                                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: cPrimary)),
+                                    Text('${entry['member_ktp'] ?? '-'}', style: const TextStyle(fontSize: 10.5, color: cSub)),
+                                  ],
+                                ),
+                              ),
+                            DataCell(
+                              Text(
+                                money(entry['amount']),
+                                style: const TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            DataCell(
+                              Text(
+                                methodLabel[entry['payment_method']] ?? '${entry['payment_method']}',
+                                style: const TextStyle(fontSize: 12, color: cSub),
+                              ),
+                            ),
+                            DataCell(
+                              Text(
+                                shortDateTime(entryCreatedAt(entry)),
+                                style: const TextStyle(fontSize: 11.5, color: cSub),
+                              ),
+                            ),
+                            DataCell(
+                              IconButton(
+                                tooltip: 'Batalkan entri',
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                onPressed: () => _voidEntry(entry),
+                                icon: const Icon(Icons.delete_outline, size: 18, color: cExpense),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -745,63 +1031,49 @@ class _InputPageState extends State<InputPage> {
       onTap: () => showEntryDetailDialog(context, entry),
       borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             CircleAvatar(
+              radius: 16,
               backgroundColor: isIncome ? const Color(0xFFE8F1E9) : const Color(0xFFF8E8E5),
               child: Icon(
                 isIncome ? Icons.add : Icons.remove,
-                color: isIncome ? cPrimary : const Color(0xFFB45345),
+                size: 16,
+                color: isIncome ? cPrimary : cExpense,
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
                         child: Text(
                           title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: cText),
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: cText),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Text(money(entry['amount']), style: const TextStyle(fontWeight: FontWeight.w700, color: cText)),
+                      const SizedBox(width: 6),
+                      Text(money(entry['amount']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: cText)),
                       IconButton(
                         tooltip: 'Batalkan entri',
                         visualDensity: VisualDensity.compact,
                         padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                         onPressed: () => _voidEntry(entry),
-                        icon: const Icon(Icons.delete_outline, size: 20),
+                        icon: const Icon(Icons.delete_outline, size: 18, color: cExpense),
                       ),
                     ],
                   ),
                   Text(
-                    '$catName${memberType.isNotEmpty ? ' ($memberType)' : ''} • Tgl ${shortDate('${entry['occurred_at']}')}',
-                    style: const TextStyle(fontSize: 13, color: cSub),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      const Icon(Icons.schedule, size: 13, color: cPrimary),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          'Diinput ${shortDateTime(entryCreatedAt(entry))}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cPrimary),
-                        ),
-                      ),
-                    ],
+                    '$catName${memberType.isNotEmpty ? ' ($memberType)' : ''} • ${shortDateTime(entryCreatedAt(entry))}',
+                    style: const TextStyle(fontSize: 11.5, color: cSub),
                   ),
                 ],
               ),
@@ -811,14 +1083,4 @@ class _InputPageState extends State<InputPage> {
       ),
     );
   }
-
-  Widget _errorCard(String message) => Card(
-        color: const Color(0xFFFFE8E5),
-        child: ListTile(
-          leading: const Icon(Icons.error_outline, color: Color(0xFF9E3329)),
-          title: const Text('Tidak dapat memuat data lokal'),
-          subtitle: Text(message),
-          trailing: TextButton(onPressed: _refresh, child: const Text('Coba lagi')),
-        ),
-      );
 }

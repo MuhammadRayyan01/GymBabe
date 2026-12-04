@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import 'indexed_db_store.dart';
 
 class LocalStore {
   LocalStore._();
@@ -10,8 +10,14 @@ class LocalStore {
   static const _entriesKey = 'gymbabe_v1_entries';
   static const _gymNameKey = 'gymbabe_v1_gym_name';
   static const _lastBackupKey = 'gymbabe_v1_last_backup_at';
+  static const _pendingSyncIdsKey = 'gymbabe_v1_pending_sync_ids';
+  static const _lastSyncedAtKey = 'gymbabe_v1_last_synced_at';
+  static const _supabaseConfigKey = 'gymbabe_v1_supabase_config';
 
+  final PersistentKvStore _kv = createPersistentKvStore();
   int _seq = 0;
+
+  String get storageEngine => _kv.engineName;
 
   static const List<Map<String, dynamic>> defaultCategories = [
     {'id': 1, 'direction': 'income', 'name': 'Membership', 'tracks_margin': false},
@@ -32,22 +38,73 @@ class LocalStore {
   static String normalizeKtp(String raw) =>
       raw.replaceAll(RegExp(r'[^0-9]'), '').trim();
 
-  Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
+  Future<String> get gymName async => (await _kv.getString(_gymNameKey)) ?? 'GymBabe';
 
-  Future<String> get gymName async => (await _prefs).getString(_gymNameKey) ?? 'GymBabe';
+  Future<String?> get lastBackupAt async => _kv.getString(_lastBackupKey);
 
-  Future<String?> get lastBackupAt async => (await _prefs).getString(_lastBackupKey);
+  Future<String?> get lastSyncedAt async => _kv.getString(_lastSyncedAtKey);
 
   Future<void> markBackupNow() async {
-    await (await _prefs).setString(_lastBackupKey, DateTime.now().toIso8601String());
+    await _kv.setString(_lastBackupKey, DateTime.now().toIso8601String());
   }
 
+  Future<void> markSyncedNow() async {
+    await _kv.setString(_lastSyncedAtKey, DateTime.now().toIso8601String());
+  }
+
+  Future<Map<String, dynamic>?> loadSavedSupabaseConfig() async {
+    final raw = await _kv.getString(_supabaseConfigKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> saveSupabaseConfig(Map<String, dynamic>? config) async {
+    if (config == null) {
+      await _kv.remove(_supabaseConfigKey);
+    } else {
+      await _kv.setString(_supabaseConfigKey, jsonEncode(config));
+    }
+  }
+
+  Future<Set<String>> pendingSyncIds() async {
+    final raw = await _kv.getString(_pendingSyncIdsKey);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) return decoded.map((e) => '$e').toSet();
+    } catch (_) {}
+    return {};
+  }
+
+  Future<void> savePendingSyncIds(Set<String> ids) async {
+    await _kv.setString(_pendingSyncIdsKey, jsonEncode(ids.toList()));
+  }
+
+  Future<void> addPendingSyncId(String id) async {
+    final ids = await pendingSyncIds();
+    ids.add(id);
+    await savePendingSyncIds(ids);
+  }
+
+  Future<void> saveCategories(List<Map<String, dynamic>> cats) async {
+    await _kv.setString(_categoriesKey, jsonEncode(cats));
+  }
+
+  Future<void> replaceAllEntriesRaw(List<Map<String, dynamic>> entries) async {
+    await _saveEntries(entries);
+  }
+
+  Future<List<Map<String, dynamic>>> allRawEntries() => _rawEntries();
+
   Future<List<Map<String, dynamic>>> categories() async {
-    final prefs = await _prefs;
-    final raw = prefs.getString(_categoriesKey);
+    final raw = await _kv.getString(_categoriesKey);
     if (raw == null || raw.isEmpty) {
       final seeded = [for (final c in defaultCategories) Map<String, dynamic>.from(c)];
-      await prefs.setString(_categoriesKey, jsonEncode(seeded));
+      await _kv.setString(_categoriesKey, jsonEncode(seeded));
       return seeded;
     }
     try {
@@ -58,23 +115,22 @@ class LocalStore {
           .toList();
       if (filtered.isEmpty) {
         final seeded = [for (final c in defaultCategories) Map<String, dynamic>.from(c)];
-        await prefs.setString(_categoriesKey, jsonEncode(seeded));
+        await _kv.setString(_categoriesKey, jsonEncode(seeded));
         return seeded;
       }
       if (filtered.length != list.length) {
-        await prefs.setString(_categoriesKey, jsonEncode(filtered));
+        await _kv.setString(_categoriesKey, jsonEncode(filtered));
       }
       return filtered;
     } catch (_) {
       final seeded = [for (final c in defaultCategories) Map<String, dynamic>.from(c)];
-      await prefs.setString(_categoriesKey, jsonEncode(seeded));
+      await _kv.setString(_categoriesKey, jsonEncode(seeded));
       return seeded;
     }
   }
 
   Future<List<Map<String, dynamic>>> _rawEntries() async {
-    final prefs = await _prefs;
-    final raw = prefs.getString(_entriesKey);
+    final raw = await _kv.getString(_entriesKey);
     if (raw == null || raw.isEmpty) return [];
     try {
       final decoded = jsonDecode(raw) as List;
@@ -85,7 +141,7 @@ class LocalStore {
   }
 
   Future<void> _saveEntries(List<Map<String, dynamic>> entries) async {
-    await (await _prefs).setString(_entriesKey, jsonEncode(entries));
+    await _kv.setString(_entriesKey, jsonEncode(entries));
   }
 
   Future<List<Map<String, dynamic>>> entries({bool all = false, bool includeVoid = false}) async {
@@ -300,7 +356,6 @@ class LocalStore {
     List<Map<String, dynamic>>? incomingCategories,
     required bool replace,
   }) async {
-    final prefs = await _prefs;
     List<Map<String, dynamic>> cats;
 
     if (replace && incomingCategories != null && incomingCategories.isNotEmpty) {
@@ -312,7 +367,7 @@ class LocalStore {
       if (cats.isEmpty) {
         cats = [for (final c in defaultCategories) Map<String, dynamic>.from(c)];
       }
-      await prefs.setString(_categoriesKey, jsonEncode(cats));
+      await _kv.setString(_categoriesKey, jsonEncode(cats));
     } else {
       cats = await categories();
       if (incomingCategories != null) {
@@ -335,7 +390,7 @@ class LocalStore {
             });
           }
         }
-        await prefs.setString(_categoriesKey, jsonEncode(cats));
+        await _kv.setString(_categoriesKey, jsonEncode(cats));
       }
     }
 
