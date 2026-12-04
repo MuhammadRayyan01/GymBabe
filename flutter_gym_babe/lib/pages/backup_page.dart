@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../services/backup_service.dart';
 import '../services/local_store.dart';
 import '../theme.dart';
+import '../widgets/product_tour.dart';
 
 class BackupPage extends StatefulWidget {
-  const BackupPage({super.key});
+  final TourKeys? tourKeys;
+  const BackupPage({super.key, this.tourKeys});
 
   @override
   State<BackupPage> createState() => _BackupPageState();
@@ -177,38 +179,44 @@ class _BackupPageState extends State<BackupPage> {
             : LayoutBuilder(
                 builder: (context, c) {
                   final wide = c.maxWidth >= 850;
-                  return ListView(
+                  final exportWidget = KeyedSubtree(key: widget.tourKeys?.backupExport, child: _exportCard());
+                  final importWidget = KeyedSubtree(key: widget.tourKeys?.backupImport, child: _importCard());
+                  return SingleChildScrollView(
                     padding: const EdgeInsets.all(20),
-                    children: [
-                      Text('Backup & Penyimpanan Offline', style: headline(24)),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Semua data disimpan lokal di perangkat ini tanpa server. Cadangkan secara berkala ke file JSON atau Excel.',
-                        style: TextStyle(color: cSub),
-                      ),
-                      const SizedBox(height: 16),
-                      if (_needsBackupReminder) _reminderBanner(),
-                      _statusCard(),
-                      const SizedBox(height: 16),
-                      wide
-                          ? Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(child: _exportCard()),
-                                const SizedBox(width: 16),
-                                Expanded(child: _importCard()),
-                              ],
-                            )
-                          : Column(
-                              children: [
-                                _exportCard(),
-                                const SizedBox(height: 16),
-                                _importCard(),
-                              ],
-                            ),
-                      const SizedBox(height: 16),
-                      _tipsCard(),
-                    ],
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('Backup & Penyimpanan Offline', style: headline(24)),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Semua data disimpan lokal di perangkat ini tanpa server. Cadangkan secara berkala ke file JSON atau Excel.',
+                          style: TextStyle(color: cSub),
+                        ),
+                        const SizedBox(height: 16),
+                        if (_needsBackupReminder) _reminderBanner(),
+                        _statusCard(),
+                        const SizedBox(height: 16),
+                        wide
+                            ? Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: exportWidget),
+                                  const SizedBox(width: 16),
+                                  Expanded(child: importWidget),
+                                ],
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  exportWidget,
+                                  const SizedBox(height: 16),
+                                  importWidget,
+                                ],
+                              ),
+                        const SizedBox(height: 16),
+                        _tipsCard(),
+                      ],
+                    ),
                   );
                 },
               ),

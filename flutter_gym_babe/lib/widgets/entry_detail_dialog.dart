@@ -85,6 +85,10 @@ Future<void> showEntryDetailDialog(BuildContext context, Map<String, dynamic> en
               const SizedBox(height: 14),
               _detailRow('Jenis', isIncome ? 'Pemasukan' : 'Pengeluaran'),
               _detailRow('Kategori', category),
+              if ((entry['member_type'] ?? '').toString().trim().isNotEmpty)
+                _detailRow('Status Member', '${entry['member_type']}'),
+              if ((entry['member_ktp'] ?? '').toString().trim().isNotEmpty)
+                _detailRow('No. KTP', '${entry['member_ktp']}'),
               _detailRow('Jumlah', money(entry['amount']), bold: true),
               _detailRow('Metode', method),
               _detailRow('Tanggal Transaksi', occurredDate),
@@ -98,15 +102,13 @@ Future<void> showEntryDetailDialog(BuildContext context, Map<String, dynamic> en
                 const SizedBox(height: 6),
                 for (final raw in items)
                   if (raw is Map) ...[
-                    _detailRow('Nama Produk', '${raw['item_name'] ?? '-'}'),
+                    _detailRow('Nama Barang', '${raw['item_name'] ?? '-'}'),
                     _detailRow('Kuantitas', _qtyLabel(raw['quantity'])),
-                    _detailRow('Harga / Unit', money(raw['unit_revenue'])),
-                    _detailRow('Modal / Unit', money(raw['unit_cost'])),
+                    _detailRow('Harga Barang', money(raw['unit_revenue'])),
                     _detailRow(
-                      'Laba Kotor',
+                      isIncome ? 'Keuntungan' : 'Total',
                       money((((double.tryParse('${raw['quantity']}') ?? 0) *
-                              ((double.tryParse('${raw['unit_revenue']}') ?? 0) -
-                                  (double.tryParse('${raw['unit_cost']}') ?? 0))))
+                              (double.tryParse('${raw['unit_revenue']}') ?? 0)))
                           .round()),
                       bold: true,
                     ),

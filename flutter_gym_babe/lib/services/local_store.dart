@@ -29,6 +29,9 @@ class LocalStore {
     'Pemasaran',
   };
 
+  static String normalizeKtp(String raw) =>
+      raw.replaceAll(RegExp(r'[^0-9]'), '').trim();
+
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
   Future<String> get gymName async => (await _prefs).getString(_gymNameKey) ?? 'GymBabe';
@@ -126,6 +129,19 @@ class LocalStore {
     return list;
   }
 
+  Future<Set<String>> knownMemberKtps() async {
+    final allPosted = await entries(all: true);
+    final ktps = <String>{};
+    for (final e in allPosted) {
+      if (e['direction'] != 'income') continue;
+      final catName = '${(e['category'] as Map?)?['name'] ?? ''}'.trim();
+      if (catName != 'Membership') continue;
+      final ktp = normalizeKtp('${e['member_ktp'] ?? ''}');
+      if (ktp.isNotEmpty) ktps.add(ktp);
+    }
+    return ktps;
+  }
+
   Future<Map<String, dynamic>> summary({DateTime? from, DateTime? to}) async {
     final now = DateTime.now();
     final startDate = from ?? DateTime(now.year, now.month, 1);
@@ -201,6 +217,13 @@ class LocalStore {
     final direction = (payload['direction'] ?? cat['direction']).toString();
     final paymentMethod = (payload['payment_method'] ?? 'cash').toString();
     final memberType = (payload['member_type'] ?? '').toString().trim();
+    final rawKtp = (payload['member_ktp'] ?? '').toString().trim();
+    if (direction == 'income' && cat['name'] == 'Membership') {
+      if (!RegExp(r'^[0-9]{16}$').hasMatch(rawKtp)) {
+        throw const StoreException('Nomor KTP harus 16 digit angka dan tidak boleh berisi huruf.');
+      }
+    }
+    final memberKtp = normalizeKtp(rawKtp);
 
     final itemsRaw = (payload['items'] as List?) ?? const [];
     final items = <Map<String, dynamic>>[
@@ -213,6 +236,11 @@ class LocalStore {
             'unit_cost': _toInt(item['unit_cost']),
           },
     ];
+    for (final item in items) {
+      if ((item['quantity'] as double) <= 0) {
+        throw const StoreException('Kuantitas barang harus lebih dari 0 dan tidak boleh negatif.');
+      }
+    }
 
     _seq++;
     final entry = <String, dynamic>{
@@ -225,6 +253,7 @@ class LocalStore {
       'created_at': createdAt,
       'payment_method': paymentMethod,
       if (memberType.isNotEmpty) 'member_type': memberType,
+      if (memberKtp.isNotEmpty) 'member_ktp': memberKtp,
       'description': description,
       'reference': payload['reference'],
       'status': 'posted',
@@ -337,6 +366,7 @@ class LocalStore {
       final createdAt = _validIso(raw['created_at']) ?? occurredAt;
       final method = _validMethod(raw['payment_method']);
       final memberType = (raw['member_type'] ?? '').toString().trim();
+      final memberKtp = normalizeKtp('${raw['member_ktp'] ?? ''}');
       final description = (raw['description'] ?? '-').toString().trim();
       final status = (raw['status'] ?? 'posted').toString() == 'void' ? 'void' : 'posted';
 
@@ -368,6 +398,7 @@ class LocalStore {
         'created_at': createdAt,
         'payment_method': method,
         if (memberType.isNotEmpty) 'member_type': memberType,
+        if (memberKtp.isNotEmpty) 'member_ktp': memberKtp,
         'description': description.isEmpty ? '-' : description,
         'reference': raw['reference'],
         'status': status,

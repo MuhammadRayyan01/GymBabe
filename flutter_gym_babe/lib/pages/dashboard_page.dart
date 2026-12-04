@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/local_store.dart';
 import '../theme.dart';
 import '../widgets/entry_detail_dialog.dart';
+import '../widgets/product_tour.dart';
 
 const _pageSize = 5; // jumlah baris yang ditampilkan per halaman tabel
 const _target = 0.0; // target pendapatan per titik grafik (0 = garis target disembunyikan)
@@ -10,6 +11,7 @@ const _periods = ['Bulan ini', 'Minggu ini', 'Hari ini', 'Semua bulan'];
 const _ranges = ['7 Hari', '30 Hari', '90 Hari', 'Rentang Waktu'];
 const _rangeSub = ['7 hari terakhir / per hari', '30 hari terakhir / per hari', '90 hari terakhir / per hari'];
 const _cStrip = Color(0xFFEBE4D6);
+const _cNewMember = Color(0xFF2F6F8F);
 
 // Data satu blok (kartu ringkasan + tabel) di dashboard
 class _Sec {
@@ -17,12 +19,36 @@ class _Sec {
   final IconData icon;
   final Color color, tint;
   final List<Map<String, dynamic>> rows;
-  const _Sec(this.key, this.card, this.table, this.icon, this.color, this.tint, this.nominal, this.count, this.foot, this.footValue, this.rows);
+  final List<(String label, String value)> breakdown;
+  const _Sec(
+    this.key,
+    this.card,
+    this.table,
+    this.icon,
+    this.color,
+    this.tint,
+    this.nominal,
+    this.count,
+    this.foot,
+    this.footValue,
+    this.rows, {
+    this.breakdown = const [],
+  });
 }
 
 class DashboardPage extends StatefulWidget {
   final VoidCallback onAdd;
-  const DashboardPage({super.key, required this.onAdd});
+  final VoidCallback? onStartTutorial;
+  final VoidCallback? onOpenHelp;
+  final TourKeys? tourKeys;
+
+  const DashboardPage({
+    super.key,
+    required this.onAdd,
+    this.onStartTutorial,
+    this.onOpenHelp,
+    this.tourKeys,
+  });
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -31,6 +57,7 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   int _period = 0; // indeks ke _periods (terhubung untuk semua kartu & tabel)
   int _range = 1; // indeks ke _ranges (default: 30 Hari)
+  final Set<String> _activeSeries = {'member_lama', 'member_baru', 'barang'};
   DateTimeRange? _customRange;
   final _page = {'membership': 0, 'barang': 0, 'pengeluaran': 0};
   List<Map<String, dynamic>> _entries = [];
@@ -75,8 +102,11 @@ class _DashboardPageState extends State<DashboardPage> {
   // Apakah transaksi termasuk blok (kategori) tertentu
   bool _matches(String key, Map<String, dynamic> e) {
     final c = e['category'] as Map?;
+    final memberType = '${e['member_type'] ?? ''}'.trim().toLowerCase();
     return switch (key) {
       'membership' => e['direction'] == 'income' && c?['name'] == 'Membership',
+      'member_lama' => e['direction'] == 'income' && c?['name'] == 'Membership' && memberType == 'member lama',
+      'member_baru' => e['direction'] == 'income' && c?['name'] == 'Membership' && memberType == 'member baru',
       'barang' => e['direction'] == 'income' && c?['tracks_margin'] == true,
       _ => e['direction'] == 'expense',
     };
@@ -186,6 +216,9 @@ class _DashboardPageState extends State<DashboardPage> {
 
   List<_Sec> _sections() {
     final m = _rowsOf('membership'), b = _rowsOf('barang'), x = _rowsOf('pengeluaran');
+    final memberLama = m.where((e) => '${e['member_type'] ?? ''}'.trim().toLowerCase() == 'member lama').toList();
+    final memberBaru = m.where((e) => '${e['member_type'] ?? ''}'.trim().toLowerCase() == 'member baru').toList();
+
     // Bulan ini / semua bulan memakai ringkasan API, minggu & hari ini dihitung dari transaksi
     String nominal(List<Map<String, dynamic>> rows, String apiKey, {bool useProfit = false}) {
       return _period == 0
@@ -196,7 +229,23 @@ class _DashboardPageState extends State<DashboardPage> {
     }
 
     return [
-      _Sec('membership', 'MEMBERSHIP AKTIF', 'Tabel Informasi Membership', Icons.badge_outlined, cPrimary, const Color(0xFFE3EDE5), money(_sum(m)), 'Jumlah Membership: ${m.length}', 'Total Pendapatan Terdata', money(_sum(m)), m),
+      _Sec(
+        'membership',
+        'MEMBERSHIP AKTIF',
+        'Tabel Informasi Membership',
+        Icons.badge_outlined,
+        cPrimary,
+        const Color(0xFFE3EDE5),
+        money(_sum(m)),
+        'Jumlah Membership: ${m.length} (Lama: ${memberLama.length} • Baru: ${memberBaru.length})',
+        'Total Pendapatan Terdata',
+        money(_sum(m)),
+        m,
+        breakdown: [
+          ('Total Pendapatan Member Lama (${memberLama.length})', money(_sum(memberLama))),
+          ('Total Pendapatan Member Baru (${memberBaru.length})', money(_sum(memberBaru))),
+        ],
+      ),
       _Sec('barang', 'KEUNTUNGAN BARANG & SUPLEMEN', 'Tabel Informasi Barang & Suplemen Didagangkan', Icons.storefront_outlined, cTertiary, const Color(0xFFF5ECE0), nominal(b, 'product_gross_profit', useProfit: true), 'Jumlah Barang Terjual: ${_qty(b)}', 'Total Penjualan Terdata', money(_sum(b)), b),
       _Sec('pengeluaran', 'TOTAL PENGELUARAN', 'Tabel Informasi Pengeluaran', Icons.north_east, cExpense, const Color(0xFFF6E3DF), nominal(x, 'total_expenses'), 'Jumlah Pengeluaran: ${x.length}', 'Total Pengeluaran Terdata', money(_sum(x)), x),
     ];
@@ -212,7 +261,54 @@ class _DashboardPageState extends State<DashboardPage> {
           backgroundColor: cBg,
           actions: [
             IconButton(onPressed: _loading ? null : _load, tooltip: 'Muat ulang', icon: const Icon(Icons.refresh)),
-            const Padding(padding: EdgeInsets.only(left: 4, right: 16), child: CircleAvatar(radius: 16, backgroundColor: cPrimary, child: Icon(Icons.person, size: 18, color: Colors.white))),
+            Padding(
+              padding: const EdgeInsets.only(left: 4, right: 16),
+              child: PopupMenuButton<String>(
+                tooltip: 'Menu profil',
+                color: cCard,
+                offset: const Offset(0, 44),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: cLine),
+                ),
+                onSelected: (value) {
+                  if (value == 'tutorial') {
+                    widget.onStartTutorial?.call();
+                  } else if (value == 'help') {
+                    widget.onOpenHelp?.call();
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem<String>(
+                    value: 'tutorial',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.play_circle_outline, size: 18, color: cPrimary),
+                        SizedBox(width: 10),
+                        Text('Tutorial', style: TextStyle(fontWeight: FontWeight.w600, color: cText)),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'help',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.help_outline, size: 18, color: cTertiary),
+                        SizedBox(width: 10),
+                        Text('Help', style: TextStyle(fontWeight: FontWeight.w600, color: cText)),
+                      ],
+                    ),
+                  ),
+                ],
+                child: const CircleAvatar(
+                  radius: 16,
+                  backgroundColor: cPrimary,
+                  child: Icon(Icons.person, size: 18, color: Colors.white),
+                ),
+              ),
+            ),
           ],
         ),
         body: _loading && _entries.isEmpty
@@ -223,42 +319,77 @@ class _DashboardPageState extends State<DashboardPage> {
                   final threeCols = c.maxWidth >= 700, sideBySide = c.maxWidth >= 1000;
                   final s = _sections();
                   const gap = SizedBox(height: 16);
-                  return ListView(padding: const EdgeInsets.all(20), children: [
-                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Dashboard & Katalog', style: headline(26)),
-                      const SizedBox(height: 4),
-                      const Text('Selamat datang, babe', style: TextStyle(color: cSub)),
-                    ]),
-                    const SizedBox(height: 20),
-                    if (_error != null) _errorCard(_error!),
-                    if (threeCols) ...[
-                      _row([for (final x in s) _metric(x)]),
+                  final metricsWidget = KeyedSubtree(
+                    key: widget.tourKeys?.metrics,
+                    child: threeCols
+                        ? _row([for (final x in s) _metric(x)])
+                        : Column(
+                            children: [
+                              for (var i = 0; i < s.length; i++) ...[
+                                if (i > 0) const SizedBox(height: 12),
+                                _metric(s[i]),
+                              ],
+                            ],
+                          ),
+                  );
+                  final firstTable = KeyedSubtree(
+                    key: widget.tourKeys?.table,
+                    child: _table(s[0]),
+                  );
+                  return SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(20),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 16,
+                        runSpacing: 12,
+                        children: [
+                          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('Dashboard & Katalog', style: headline(26)),
+                            const SizedBox(height: 4),
+                            const Text('Selamat datang, babe', style: TextStyle(color: cSub)),
+                          ]),
+                          _periodDropdown(),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      if (_error != null) _errorCard(_error!),
+                      metricsWidget,
                       gap,
-                      _chart(),
+                      KeyedSubtree(key: widget.tourKeys?.chart, child: _chart()),
                       gap,
-                      if (sideBySide) ...[_row([_table(s[0]), _table(s[1])]), gap, _table(s[2])] else ...[for (final x in s) ...[_table(x), gap]],
-                    ] else ...[
-                      for (final x in s) ...[_metric(x), const SizedBox(height: 12)],
-                      _chart(),
+                      if (threeCols && sideBySide) ...[
+                        _row([firstTable, _table(s[1])]),
+                        gap,
+                        _table(s[2]),
+                      ] else ...[
+                        firstTable,
+                        gap,
+                        _table(s[1]),
+                        gap,
+                        _table(s[2]),
+                      ],
                       gap,
-                      for (final x in s) ...[_table(x), gap],
-                    ],
-                    Align(
-                      alignment: threeCols ? Alignment.centerRight : Alignment.center,
-                      child: SizedBox(
-                        width: threeCols ? null : double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: widget.onAdd,
-                          icon: const Icon(Icons.add),
-                          label: const Text('Tambah Data Baris'),
-                          style: FilledButton.styleFrom(backgroundColor: cPrimary, padding: const EdgeInsets.all(16)),
+                      Align(
+                        alignment: threeCols ? Alignment.centerRight : Alignment.center,
+                        child: SizedBox(
+                          key: widget.tourKeys?.addButton,
+                          width: threeCols ? null : double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: widget.onAdd,
+                            icon: const Icon(Icons.add),
+                            label: const Text('Tambah Data Baris'),
+                            style: FilledButton.styleFrom(backgroundColor: cPrimary, padding: const EdgeInsets.all(16)),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 24),
-                    const Divider(height: 1, color: cLine),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Center(child: Text('© ${DateTime.now().year} GymBabe. All rights reserved.', style: const TextStyle(fontSize: 12, color: cSub)))),
-                  ]);
+                      const SizedBox(height: 24),
+                      const Divider(height: 1, color: cLine),
+                      Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Center(child: Text('© ${DateTime.now().year} GymBabe. All rights reserved.', style: const TextStyle(fontSize: 12, color: cSub)))),
+                    ]),
+                  );
                 }),
               ),
       );
@@ -277,18 +408,14 @@ class _DashboardPageState extends State<DashboardPage> {
         child: child,
       );
 
-  // Kartu ringkasan: ikon + dropdown periode terhubung, nominal, lalu strip bawah (jumlah + sparkline)
+  // Kartu ringkasan: ikon, nominal, lalu strip bawah
   Widget _metric(_Sec s) => _card(Stack(children: [
         Positioned(top: -40, right: -40, child: Container(width: 128, height: 128, decoration: BoxDecoration(color: s.color.withAlpha(25), shape: BoxShape.circle))),
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
             padding: const EdgeInsets.all(20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Container(width: 44, height: 44, decoration: BoxDecoration(color: s.tint, borderRadius: BorderRadius.circular(10), border: Border.all(color: s.color.withAlpha(50))), child: Icon(s.icon, color: s.color)),
-                const SizedBox(width: 8),
-                Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: _periodDropdown())),
-              ]),
+              Container(width: 44, height: 44, decoration: BoxDecoration(color: s.tint, borderRadius: BorderRadius.circular(10), border: Border.all(color: s.color.withAlpha(50))), child: Icon(s.icon, color: s.color)),
               const SizedBox(height: 20),
               Text(s.card, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1, color: cSub)),
               const SizedBox(height: 4),
@@ -307,25 +434,26 @@ class _DashboardPageState extends State<DashboardPage> {
         ]),
       ]));
 
-  // Dropdown periode yang terhubung ke semua kartu ringkasan & tabel
+  // Satu dropdown periode di atas halaman yang terhubung ke semua kartu ringkasan & tabel
   Widget _periodDropdown() => Container(
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(color: cBg, borderRadius: BorderRadius.circular(20), border: Border.all(color: cLine)),
+        key: widget.tourKeys?.period,
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(color: cCard, borderRadius: BorderRadius.circular(20), border: Border.all(color: cLine)),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<int>(
             value: _period,
             isDense: true,
             borderRadius: BorderRadius.circular(10),
             dropdownColor: cCard,
-            icon: const Icon(Icons.keyboard_arrow_down, size: 16, color: cSub),
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cSub),
+            icon: const Icon(Icons.keyboard_arrow_down, size: 18, color: cSub),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cText),
             items: [
               for (var i = 0; i < _periods.length; i++)
                 DropdownMenuItem(
                   value: i,
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(i == 3 ? Icons.all_inclusive : Icons.calendar_today_outlined, size: 13, color: cSub),
+                    Icon(i == 3 ? Icons.all_inclusive : Icons.calendar_today_outlined, size: 14, color: cSub),
                     const SizedBox(width: 6),
                     Text(_periods[i]),
                   ]),
@@ -344,26 +472,51 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
       );
 
-  // Kartu grafik pertumbuhan: judul, legenda, pilihan rentang, grafik batang, 4 statistik
+  // Kartu grafik pertumbuhan: judul, tombol toggle seri, pilihan rentang, grafik garis bertumpuk, 4 statistik
   Widget _chart() {
-    final bk = _buckets(_range), m = _series('membership', bk.edges), b = _series('barang', bk.edges);
-    final tot = [for (var i = 0; i < m.length; i++) m[i] + b[i]];
+    final bk = _buckets(_range);
+    final lama = _series('member_lama', bk.edges);
+    final baru = _series('member_baru', bk.edges);
+    final barang = _series('barang', bk.edges);
+
+    final allSeries = [
+      (key: 'member_lama', label: 'Member Lama', color: cPrimary, values: lama),
+      (key: 'member_baru', label: 'Member Baru', color: _cNewMember, values: baru),
+      (key: 'barang', label: 'Barang & Suplemen', color: cTertiary, values: barang),
+    ];
+    final activeLines = [
+      for (final s in allSeries)
+        if (_activeSeries.contains(s.key)) (values: s.values, color: s.color),
+    ];
+
+    final n = bk.labels.length;
+    final tot = List<double>.generate(
+      n,
+      (i) => activeLines.fold<double>(0, (sum, line) => sum + line.values[i]),
+    );
+
     double? growth(List<double> v) {
       final p = v.length > 1 ? v[v.length - 2] : 0.0;
       return p == 0 ? null : (v.last - p) / p * 100;
     }
 
     String pct(double? v) => v == null ? '–' : '${v >= 0 ? '+' : ''}${v.toStringAsFixed(1)}%';
-    final g = growth(tot), gr = growth(b), up = (g ?? 0) >= 0, avg = tot.fold<double>(0, (s, v) => s + v) / tot.length;
+    final g = growth(tot), up = (g ?? 0) >= 0;
+    final maxPoint = tot.isEmpty ? 0 : tot.reduce(math.max).round();
+    final sumLama = lama.fold<double>(0, (s, v) => s + v).round();
+    final sumBaru = baru.fold<double>(0, (s, v) => s + v).round();
+    final sumBarang = barang.fold<double>(0, (s, v) => s + v).round();
+
     final stats = [
-      ('Tertinggi (periode ini)', money(tot.reduce(math.max).round()), cText),
-      ('Rata-rata per titik', money(avg.round()), cText),
-      ('Pertumbuhan Retail', pct(gr), (gr ?? 0) >= 0 ? cTertiary : cExpense),
-      ('Status Target', _target > 0 ? '${(tot.last / _target * 100).round()}% Tercapai' : 'Belum diatur', cPrimary),
+      ('Tertinggi (garis aktif)', money(maxPoint), cText),
+      ('Total Member Lama', money(sumLama), cPrimary),
+      ('Total Member Baru', money(sumBaru), _cNewMember),
+      ('Total Barang & Suplemen', money(sumBarang), cTertiary),
     ];
     final rangeText = _range == 3 && _customRange != null
         ? '${shortDate(_customRange!.start.toIso8601String())} – ${shortDate(_customRange!.end.toIso8601String())} / per hari'
         : _rangeSub[_range];
+
     return _card(Padding(
       padding: const EdgeInsets.all(20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -382,11 +535,10 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
             ]),
             const SizedBox(height: 4),
-            Text('Tren pendapatan $rangeText', style: const TextStyle(fontSize: 12, color: cSub)),
+            Text('Tren pendapatan $rangeText • tekan kategori untuk menampilkan/menyembunyikan garis', style: const TextStyle(fontSize: 12, color: cSub)),
           ]),
-          Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 8, children: [
-            _legend(cPrimary, 'Membership'),
-            _legend(cTertiary, 'Barang & Suplemen'),
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 8, children: [
+            for (final s in allSeries) _seriesToggle(s.key, s.color, s.label),
             if (_target > 0) _legend(cExpense, 'Target'),
             _rangeSelector(),
           ]),
@@ -398,7 +550,7 @@ class _DashboardPageState extends State<DashboardPage> {
             child: SizedBox(
               width: math.max(math.max(620.0, bk.labels.length * 18.0), c.maxWidth),
               height: 280,
-              child: CustomPaint(painter: _ChartPainter(m, b, bk.labels, _target)),
+              child: CustomPaint(painter: _ChartPainter(activeLines, bk.labels, _target)),
             ),
           ),
         ),
@@ -423,6 +575,44 @@ class _DashboardPageState extends State<DashboardPage> {
         }),
       ]),
     ));
+  }
+
+  Widget _seriesToggle(String key, Color color, String label) {
+    final active = _activeSeries.contains(key);
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: () => setState(() {
+        if (active) {
+          _activeSeries.remove(key);
+        } else {
+          _activeSeries.add(key);
+        }
+      }),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: active ? color.withAlpha(24) : cBg,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: active ? color.withAlpha(110) : cLine),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(radius: 5.5, backgroundColor: active ? color : cSub.withAlpha(90)),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                color: active ? cText : cSub.withAlpha(150),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _legend(Color c, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
@@ -494,7 +684,15 @@ class _DashboardPageState extends State<DashboardPage> {
                 dataTextStyle: const TextStyle(fontSize: 13, color: cText),
                 columns: [
                   const DataColumn(label: Text('JENIS')),
-                  DataColumn(label: Text(s.key == 'barang' ? 'PRODUK / KATEGORI' : 'KATEGORI')),
+                  DataColumn(
+                    label: Text(
+                      s.key == 'membership'
+                          ? 'KATEGORI / MEMBER'
+                          : s.key == 'barang'
+                              ? 'PRODUK / KATEGORI'
+                              : 'KATEGORI',
+                    ),
+                  ),
                   const DataColumn(label: Text('JUMLAH'), numeric: true),
                   const DataColumn(label: Text('METODE')),
                   const DataColumn(label: Text('WAKTU DIINPUT')),
@@ -518,12 +716,23 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ),
         ),
-      // Strip total di bagian bawah tabel + kontrol pagination
+      // Strip total di bagian bawah tabel + rincian (bila ada) + kontrol pagination
       Container(
         width: double.infinity,
         color: _cStrip,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (s.breakdown.isNotEmpty) ...[
+            for (final item in s.breakdown)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Flexible(child: Text(item.$1, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cSub))),
+                  Text(item.$2, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: cText)),
+                ]),
+              ),
+            const Divider(height: 12, color: cLine),
+          ],
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             Flexible(child: Text(s.foot.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: .6, color: cSub))),
             Text(s.footValue, style: headline(17).copyWith(color: s.color)),
@@ -570,15 +779,28 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _categoryCell(Map<String, dynamic> e) {
     final catName = '${(e['category'] as Map?)?['name'] ?? ''}';
     final itemText = entryItemSummary(e);
-    if (itemText.isEmpty) return Text(catName);
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(itemText, style: const TextStyle(fontWeight: FontWeight.w600, color: cText)),
-        Text(catName, style: const TextStyle(fontSize: 11, color: cSub)),
-      ],
-    );
+    final memberType = '${e['member_type'] ?? ''}'.trim();
+    if (itemText.isNotEmpty) {
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(itemText, style: const TextStyle(fontWeight: FontWeight.w600, color: cText)),
+          Text(catName, style: const TextStyle(fontSize: 11, color: cSub)),
+        ],
+      );
+    }
+    if (memberType.isNotEmpty) {
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(catName, style: const TextStyle(fontWeight: FontWeight.w600, color: cText)),
+          Text(memberType, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cPrimary)),
+        ],
+      );
+    }
+    return Text(catName);
   }
 
   Widget _inputTimeCell(Map<String, dynamic> e) => Row(
@@ -610,12 +832,12 @@ class _DashboardPageState extends State<DashboardPage> {
       );
 }
 
-// Grafik batang 2 seri (membership & barang) + garis target putus-putus
+// Grafik garis multi-seri bertumpuk + garis target putus-putus
 class _ChartPainter extends CustomPainter {
-  final List<double> a, b;
+  final List<({List<double> values, Color color})> series;
   final List<String> labels;
   final double target;
-  const _ChartPainter(this.a, this.b, this.labels, this.target);
+  const _ChartPainter(this.series, this.labels, this.target);
 
   TextPainter _tp(String s, {double fontSize = 10.5}) =>
       TextPainter(text: TextSpan(text: s, style: TextStyle(fontSize: fontSize, color: cSub)), textDirection: TextDirection.ltr)..layout();
@@ -626,7 +848,12 @@ class _ChartPainter extends CustomPainter {
 
   @override
   void paint(Canvas c, Size size) {
-    final rawMax = [...a, ...b, target].reduce(math.max);
+    var rawMax = target;
+    for (final s in series) {
+      for (final v in s.values) {
+        if (v > rawMax) rawMax = v;
+      }
+    }
     // Kelipatan 100.000 sampai batas 1.500.000; di atas 1.500.000 memakai kelipatan 1.000.000
     final stepY = rawMax > 1500000 ? 1000000.0 : 100000.0;
     final ticks = rawMax <= 0 ? 5 : math.max(1, (rawMax / stepY).ceil());
@@ -637,7 +864,7 @@ class _ChartPainter extends CustomPainter {
 
     final l = maxYWidth + 12.0;
     const r = 12.0, t = 10.0, bt = 28.0;
-    final w = size.width - l - r, h = size.height - t - bt, n = a.length;
+    final w = size.width - l - r, h = size.height - t - bt, n = labels.length;
     final slot = w / math.max(1, n);
     double x(int i) => l + (i + 0.5) * slot;
     double y(double v) => t + h * (1 - (v / mx).clamp(0.0, 1.0));
@@ -661,26 +888,42 @@ class _ChartPainter extends CustomPainter {
       }
     }
 
-    // Grafik batang berkelompok: Membership (kiri) & Barang (kanan)
-    final groupW = math.min(28.0, slot * 0.72);
-    final gap = math.min(3.0, slot * 0.08);
-    final barW = math.max(2.0, (groupW - gap) / 2);
-    final base = t + h;
+    // Garis & titik data untuk tiap seri yang aktif (bertumpukan)
+    final haloPaint = Paint()
+      ..color = cCard
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8;
 
-    void drawBar(double cx, double val, Color col) {
-      if (val <= 0) return;
-      final top = y(val);
-      final rect = Rect.fromLTRB(cx - barW / 2, top, cx + barW / 2, base);
-      c.drawRRect(
-        RRect.fromRectAndCorners(rect, topLeft: const Radius.circular(3), topRight: const Radius.circular(3)),
-        Paint()..color = col,
-      );
-    }
+    for (final s in series) {
+      if (s.values.isEmpty) continue;
+      final linePaint = Paint()
+        ..color = s.color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final dotPaint = Paint()
+        ..color = s.color
+        ..style = PaintingStyle.fill;
 
-    for (var i = 0; i < n; i++) {
-      final center = x(i);
-      drawBar(center - (barW + gap) / 2, a[i], cPrimary);
-      drawBar(center + (barW + gap) / 2, b[i], cTertiary);
+      final path = Path();
+      final points = <Offset>[];
+      for (var i = 0; i < s.values.length && i < n; i++) {
+        final pt = Offset(x(i), y(s.values[i]));
+        points.add(pt);
+        if (i == 0) {
+          path.moveTo(pt.dx, pt.dy);
+        } else {
+          path.lineTo(pt.dx, pt.dy);
+        }
+      }
+      if (points.length > 1) {
+        c.drawPath(path, linePaint);
+      }
+      for (final pt in points) {
+        c.drawCircle(pt, 3.6, dotPaint);
+        c.drawCircle(pt, 3.6, haloPaint);
+      }
     }
 
     // Label sumbu X (secukupnya supaya tidak bertumpuk)
