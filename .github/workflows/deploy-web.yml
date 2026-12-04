@@ -41,9 +41,9 @@ jobs:
 
       - name: Build Flutter Web (Offline PWA + Supabase Cloud)
         env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
-          SUPABASE_GYM_CODE: ${{ vars.SUPABASE_GYM_CODE }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_GYM_CODE: ${{ vars.SUPABASE_GYM_CODE || secrets.SUPABASE_GYM_CODE }}
         run: |
           flutter build web --release \
             --no-web-resources-cdn \
@@ -51,6 +51,10 @@ jobs:
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
             --dart-define=SUPABASE_GYM_CODE="${SUPABASE_GYM_CODE:-default}"
+
+      - name: Stamp PWA service worker cache version
+        run: |
+          sed -i "s/gymbabe-offline-v[0-9a-zA-Z_-]*/gymbabe-offline-r${{ github.run_number }}-${GITHUB_SHA::7}/g" build/web/sw.js
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

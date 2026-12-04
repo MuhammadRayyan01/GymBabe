@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'gymbabe-offline-v3';
+const CACHE_NAME = 'gymbabe-offline-v4';
 
 const PRECACHE_URLS = [
   './',
@@ -71,15 +71,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static heavy assets (canvaskit, wasm, fonts, icons, images): cache-first with background populate.
+  // Tree-shaken icon fonts & manifests change across builds -> keep them network-first with cache fallback.
+  const isMutableManifestOrIconFont =
+    url.pathname.endsWith('MaterialIcons-Regular.otf') ||
+    url.pathname.endsWith('CupertinoIcons.ttf') ||
+    url.pathname.endsWith('FontManifest.json') ||
+    url.pathname.endsWith('AssetManifest.bin.json');
+
+  // Static heavy assets (canvaskit, wasm, custom fonts, app icons): cache-first with background populate.
   const isStaticAsset =
-    url.pathname.includes('/canvaskit/') ||
-    url.pathname.includes('/assets/') ||
-    url.pathname.includes('/icons/') ||
-    url.pathname.endsWith('.wasm') ||
-    url.pathname.endsWith('.ttf') ||
-    url.pathname.endsWith('.otf') ||
-    url.pathname.endsWith('.png');
+    !isMutableManifestOrIconFont &&
+    (url.pathname.includes('/canvaskit/') ||
+      url.pathname.includes('/assets/') ||
+      url.pathname.includes('/icons/') ||
+      url.pathname.endsWith('.wasm') ||
+      url.pathname.endsWith('.ttf') ||
+      url.pathname.endsWith('.otf') ||
+      url.pathname.endsWith('.png'));
 
   if (isStaticAsset) {
     event.respondWith(
