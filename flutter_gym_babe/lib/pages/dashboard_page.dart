@@ -394,7 +394,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                 ],
                               ],
                             )
-                          : _mobileKpiGrid(kpiSecs, width),
+                          : _mobileKpiGrid(kpiSecs),
                     ),
                     const SizedBox(height: 14),
 
@@ -511,62 +511,72 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
       );
 
-  Widget _mobileKpiGrid(List<_Sec> secs, double maxWidth) {
-    final w = ((maxWidth - 10) / 2).clamp(130.0, 420.0);
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        for (final s in secs)
-          SizedBox(
-            width: w,
-            child: _card(
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _mobileKpiGrid(List<_Sec> secs) {
+    Widget cardItem(_Sec s) => _card(
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 30,
-                          height: 30,
-                          decoration: BoxDecoration(
-                            color: s.tint,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(s.icon, size: 16, color: s.color),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            s.card,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: .5, color: cSub),
-                          ),
-                        ),
-                      ],
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: s.tint,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(s.icon, size: 16, color: s.color),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      s.nominal,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: headline(17).copyWith(color: s.color),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      s.count,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 10.5, color: cSub),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.card,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: .5, color: cSub),
+                      ),
                     ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 8),
+                Text(
+                  s.nominal,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: headline(17).copyWith(color: s.color),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  s.count,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.5, color: cSub),
+                ),
+              ],
             ),
           ),
+        );
+
+    return Column(
+      children: [
+        for (var i = 0; i < secs.length; i += 2) ...[
+          if (i > 0) const SizedBox(height: 10),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: cardItem(secs[i])),
+                const SizedBox(width: 10),
+                if (i + 1 < secs.length)
+                  Expanded(child: cardItem(secs[i + 1]))
+                else
+                  const Spacer(),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

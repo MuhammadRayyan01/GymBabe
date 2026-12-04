@@ -9,6 +9,24 @@ import 'widgets/product_tour.dart';
 
 enum _GuideMode { none, tutorial, help }
 
+class _NavItem {
+  final String title;
+  final String shortLabel;
+  final Widget icon;
+  final Widget activeIcon;
+  final IconData iconData;
+  final IconData activeIconData;
+
+  const _NavItem({
+    required this.title,
+    required this.shortLabel,
+    required this.icon,
+    required this.activeIcon,
+    required this.iconData,
+    required this.activeIconData,
+  });
+}
+
 /// Adaptive POS Shell:
 /// - `< 768px` (Mobile): Bottom Navigation Bar + compact mobile top header
 /// - `768px – 1023px` (Tablet): Compact Navigation Rail + POS top header
@@ -33,9 +51,30 @@ class _AppShellState extends State<AppShell> {
   bool _mobileSearchOpen = false;
 
   static const _items = [
-    ('Dashboard & Katalog', 'Dashboard', Icons.grid_view_outlined, Icons.grid_view_rounded),
-    ('Input Data', 'Kasir / Input', Icons.point_of_sale_outlined, Icons.point_of_sale),
-    ('Backup & Data', 'Cloud & Backup', Icons.cloud_sync_outlined, Icons.cloud_done_outlined),
+    _NavItem(
+      title: 'Dashboard & Katalog',
+      shortLabel: 'Dashboard',
+      icon: Icon(Icons.grid_view_outlined),
+      activeIcon: Icon(Icons.grid_view_rounded, color: cPrimary),
+      iconData: Icons.grid_view_outlined,
+      activeIconData: Icons.grid_view_rounded,
+    ),
+    _NavItem(
+      title: 'Input Data',
+      shortLabel: 'Kasir / Input',
+      icon: Icon(Icons.point_of_sale_outlined),
+      activeIcon: Icon(Icons.point_of_sale, color: cPrimary),
+      iconData: Icons.point_of_sale_outlined,
+      activeIconData: Icons.point_of_sale,
+    ),
+    _NavItem(
+      title: 'Backup & Data',
+      shortLabel: 'Cloud & Backup',
+      icon: Icon(Icons.cloud_sync_outlined),
+      activeIcon: Icon(Icons.cloud_done_outlined, color: cPrimary),
+      iconData: Icons.cloud_sync_outlined,
+      activeIconData: Icons.cloud_done_outlined,
+    ),
   ];
 
   @override
@@ -159,16 +198,16 @@ class _AppShellState extends State<AppShell> {
             bottomNavigationBar: NavigationBar(
               key: _tourKeys.nav,
               selectedIndex: _index,
-              height: 64,
+              height: 70,
               onDestinationSelected: (i) => setState(() => _index = i),
               backgroundColor: cCard,
               indicatorColor: cTint,
               destinations: [
                 for (final item in _items)
                   NavigationDestination(
-                    icon: Icon(item.$3),
-                    selectedIcon: Icon(item.$4, color: cPrimary),
-                    label: item.$1,
+                    icon: item.icon,
+                    selectedIcon: item.activeIcon,
+                    label: item.shortLabel,
                   ),
               ],
             ),
@@ -271,7 +310,7 @@ class _AppShellState extends State<AppShell> {
           const SizedBox(width: 8),
           Flexible(
             child: Text(
-              _items[_index].$2,
+              _items[_index].shortLabel,
               style: headline(16),
               overflow: TextOverflow.ellipsis,
             ),
@@ -336,7 +375,7 @@ class _AppShellState extends State<AppShell> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    _items[_index].$1,
+                    _items[_index].title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: headline(15.5),
@@ -489,21 +528,21 @@ class _AppShellState extends State<AppShell> {
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: border),
           ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 14, color: fg),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg),
-                  ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: fg),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg),
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -574,9 +613,9 @@ class _AppShellState extends State<AppShell> {
         destinations: [
           for (final item in _items)
             NavigationRailDestination(
-              icon: Icon(item.$3),
-              selectedIcon: Icon(item.$4, color: cPrimary),
-              label: Text(item.$2, style: const TextStyle(fontSize: 11)),
+              icon: item.icon,
+              selectedIcon: item.activeIcon,
+              label: Text(item.shortLabel, style: const TextStyle(fontSize: 11)),
             ),
         ],
       );
@@ -634,9 +673,9 @@ class _AppShellState extends State<AppShell> {
                       iconColor: cSub,
                       textColor: cText,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      leading: Icon(_index == i ? _items[i].$4 : _items[i].$3, size: 20),
+                      leading: Icon(_index == i ? _items[i].activeIconData : _items[i].iconData, size: 20),
                       title: Text(
-                        _items[i].$1,
+                        _items[i].title,
                         style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                       ),
                       onTap: () => setState(() => _index = i),
