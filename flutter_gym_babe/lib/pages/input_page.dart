@@ -17,10 +17,11 @@ class _InputPageState extends State<InputPage> {
   final _amount = TextEditingController();
   final _description = TextEditingController();
   final _itemName = TextEditingController();
+  final _unitPrice = TextEditingController();
   final _quantity = TextEditingController(text: '1');
-  final _unitCost = TextEditingController();
   String _direction = 'income';
   String _paymentMethod = 'cash';
+  String _memberType = 'Member Lama';
   DateTime _occurredAt = DateTime.now();
   int? _categoryId;
   List<Map<String, dynamic>> _categories = [];
@@ -41,8 +42,8 @@ class _InputPageState extends State<InputPage> {
     _amount.dispose();
     _description.dispose();
     _itemName.dispose();
+    _unitPrice.dispose();
     _quantity.dispose();
-    _unitCost.dispose();
     super.dispose();
   }
 
@@ -56,6 +57,20 @@ class _InputPageState extends State<InputPage> {
     }
     return null;
   }
+
+  bool get _isMembership =>
+      _direction == 'income' && _selectedCategory?['name'] == 'Membership';
+
+  bool get _usesItemPricing {
+    final category = _selectedCategory;
+    if (category == null) return false;
+    if (category['tracks_margin'] == true) return true;
+    final name = '${category['name'] ?? ''}'.trim();
+    return _direction == 'expense' && (name == 'Peralatan' || name == 'Persediaan');
+  }
+
+  double get _parsedQuantity =>
+      double.tryParse(_quantity.text.replaceAll(',', '.').trim()) ?? 0;
 
   Future<void> _refresh() async {
     setState(() {
@@ -100,12 +115,14 @@ class _InputPageState extends State<InputPage> {
       _message('Kategori tidak tersedia. Periksa koneksi dan muat ulang.');
       return;
     }
-    final amount = _integer(_amount.text);
-    final tracksMargin = category['tracks_margin'] == true;
-    final quantity = double.tryParse(_quantity.text) ?? 0;
-    final unitRevenue = tracksMargin ? (amount / quantity).round() : 0;
-    if (tracksMargin && (quantity * unitRevenue).round() != amount) {
-      _message('Jumlah total harus dapat dibagi sesuai kuantitas produk.');
+    final usesItemPricing = _usesItemPricing;
+    final unitPrice = usesItemPricing ? _integer(_unitPrice.text) : 0;
+    final quantity = usesItemPricing ? _parsedQuantity : 0.0;
+    final amount = usesItemPricing
+        ? (unitPrice * quantity).round()
+        : _integer(_amount.text);
+    if (amount < 1) {
+      _message('Jumlah transaksi harus lebih dari 0.');
       return;
     }
     final payload = <String, dynamic>{
@@ -114,16 +131,17 @@ class _InputPageState extends State<InputPage> {
       'amount': amount,
       'occurred_at': _occurredAt.toIso8601String(),
       'payment_method': _paymentMethod,
+      if (_isMembership) 'member_type': _memberType,
       'description': _description.text.trim(),
       'reference': null,
     };
-    if (tracksMargin) {
+    if (usesItemPricing) {
       payload['items'] = [
         {
           'item_name': _itemName.text.trim(),
           'quantity': quantity,
-          'unit_revenue': unitRevenue,
-          'unit_cost': _integer(_unitCost.text),
+          'unit_revenue': unitPrice,
+          'unit_cost': 0,
         }
       ];
     }
@@ -134,8 +152,9 @@ class _InputPageState extends State<InputPage> {
       _amount.clear();
       _description.clear();
       _itemName.clear();
+      _unitPrice.clear();
       _quantity.text = '1';
-      _unitCost.clear();
+      _memberType = 'Member Lama';
       _occurredAt = DateTime.now();
       await _refresh();
       _message('Transaksi tersimpan (diinput ${shortTime(created['created_at']?.toString())}).');
@@ -288,21 +307,49 @@ class _InputPageState extends State<InputPage> {
                 onChanged: (value) => setState(() => _categoryId = value),
                 validator: (value) => value == null ? 'Pilih kategori' : null,
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _amount,
-                decoration: const InputDecoration(labelText: 'Jumlah (Rp)', border: OutlineInputBorder(), prefixText: 'Rp '),
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                validator: (value) => _integer(value ?? '') < 1 ? 'Jumlah harus lebih dari 0' : null,
-              ),
-              if (_selectedCategory?['tracks_margin'] == true) ...[
+              if (_isMembership) ...[
                 const SizedBox(height: 12),
-                TextFormField(controller: _itemName, decoration: const InputDecoration(labelText: 'Nama produk', border: OutlineInputBorder()), validator: (value) => value == null || value.trim().isEmpty ? 'Nama produk wajib diisi' : null),
+                DropdownButtonFormField<String>(
+                  initialValue: _memberType,
+                  decoration: const InputDecoration(labelText: 'Status member', border: OutlineInputBorder()),
+                  items: const [
+                    DropdownMenuItem(value: 'Member Lama', child: Text('Member Lama')),
+                    DropdownMenuItem(value: 'Member Baru', child: Text('Member Baru')),
+                  ],
+                  onChanged: (value) => setState(() => _memberType = value ?? 'Member Lama'),
+                ),
+              ],
+              if (_usesItemPricing) ...[
                 const SizedBox(height: 12),
-                TextFormField(controller: _quantity, decoration: const InputDecoration(labelText: 'Kuantitas', border: OutlineInputBorder()), keyboardType: const TextInputType.numberWithOptions(decimal: true), validator: (value) => (double.tryParse(value ?? '') ?? 0) <= 0 ? 'Kuantitas harus lebih dari 0' : null),
+                TextFormField(
+                  controller: _itemName,
+                  decoration: const InputDecoration(labelText: 'Nama barang', border: OutlineInputBorder()),
+                  validator: (value) => value == null || value.trim().isEmpty ? 'Nama barang wajib diisi' : null,
+                ),
                 const SizedBox(height: 12),
-                TextFormField(controller: _unitCost, decoration: const InputDecoration(labelText: 'Modal per unit (Rp)', border: OutlineInputBorder(), prefixText: 'Rp '), keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], validator: (value) => value == null || value.isEmpty ? 'Modal wajib diisi' : null),
+                TextFormField(
+                  controller: _unitPrice,
+                  decoration: const InputDecoration(labelText: 'Harga barang (Rp)', border: OutlineInputBorder(), prefixText: 'Rp '),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  validator: (value) => _integer(value ?? '') < 1 ? 'Harga barang harus lebih dari 0' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _quantity,
+                  decoration: const InputDecoration(labelText: 'Kuantitas', border: OutlineInputBorder()),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  validator: (value) => (double.tryParse((value ?? '').replaceAll(',', '.')) ?? 0) <= 0 ? 'Kuantitas harus lebih dari 0' : null,
+                ),
+              ] else ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _amount,
+                  decoration: const InputDecoration(labelText: 'Jumlah (Rp)', border: OutlineInputBorder(), prefixText: 'Rp '),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  validator: (value) => _integer(value ?? '') < 1 ? 'Jumlah harus lebih dari 0' : null,
+                ),
               ],
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
@@ -328,19 +375,6 @@ class _InputPageState extends State<InputPage> {
                   ),
                   child: Text(shortDate(_occurredAt.toIso8601String())),
                 ),
-              ),
-              const SizedBox(height: 6),
-              const Row(
-                children: [
-                  Icon(Icons.schedule, size: 14, color: cSub),
-                  SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Jam & tanggal input dicatat otomatis oleh sistem untuk pengecekan shift.',
-                      style: TextStyle(fontSize: 12, color: cSub),
-                    ),
-                  ),
-                ],
               ),
               const SizedBox(height: 12),
               TextFormField(controller: _description, decoration: const InputDecoration(labelText: 'Keterangan', border: OutlineInputBorder()), maxLines: 2, validator: (value) => value == null || value.trim().isEmpty ? 'Keterangan wajib diisi' : null),
@@ -384,7 +418,11 @@ class _InputPageState extends State<InputPage> {
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${(entry['category'] as Map?)?['name'] ?? ''} • Tgl ${shortDate('${entry['occurred_at']}')}'),
+                      Text(
+                        '${(entry['category'] as Map?)?['name'] ?? ''}'
+                        '${(entry['member_type'] ?? '').toString().trim().isNotEmpty ? ' (${entry['member_type']})' : ''}'
+                        ' • Tgl ${shortDate('${entry['occurred_at']}')}',
+                      ),
                       const SizedBox(height: 2),
                       Row(
                         children: [

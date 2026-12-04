@@ -17,14 +17,17 @@ class LocalStore {
     {'id': 1, 'direction': 'income', 'name': 'Membership', 'tracks_margin': false},
     {'id': 2, 'direction': 'income', 'name': 'Penjualan Barang', 'tracks_margin': true},
     {'id': 3, 'direction': 'income', 'name': 'Pemasukan Lain', 'tracks_margin': false},
-    {'id': 4, 'direction': 'expense', 'name': 'Sewa', 'tracks_margin': false},
-    {'id': 5, 'direction': 'expense', 'name': 'Gaji', 'tracks_margin': false},
-    {'id': 6, 'direction': 'expense', 'name': 'Utilitas', 'tracks_margin': false},
     {'id': 7, 'direction': 'expense', 'name': 'Peralatan', 'tracks_margin': false},
     {'id': 8, 'direction': 'expense', 'name': 'Persediaan', 'tracks_margin': false},
-    {'id': 9, 'direction': 'expense', 'name': 'Pemasaran', 'tracks_margin': false},
     {'id': 10, 'direction': 'expense', 'name': 'Pengeluaran Lain', 'tracks_margin': false},
   ];
+
+  static const Set<String> _removedExpenseCategories = {
+    'Sewa',
+    'Gaji',
+    'Utilitas',
+    'Pemasaran',
+  };
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
@@ -47,12 +50,18 @@ class LocalStore {
     try {
       final decoded = jsonDecode(raw) as List;
       final list = decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      if (list.isEmpty) {
+      final filtered = list
+          .where((c) => !(c['direction'] == 'expense' && _removedExpenseCategories.contains('${c['name']}')))
+          .toList();
+      if (filtered.isEmpty) {
         final seeded = [for (final c in defaultCategories) Map<String, dynamic>.from(c)];
         await prefs.setString(_categoriesKey, jsonEncode(seeded));
         return seeded;
       }
-      return list;
+      if (filtered.length != list.length) {
+        await prefs.setString(_categoriesKey, jsonEncode(filtered));
+      }
+      return filtered;
     } catch (_) {
       final seeded = [for (final c in defaultCategories) Map<String, dynamic>.from(c)];
       await prefs.setString(_categoriesKey, jsonEncode(seeded));
@@ -191,6 +200,7 @@ class LocalStore {
     final createdAt = now.toIso8601String();
     final direction = (payload['direction'] ?? cat['direction']).toString();
     final paymentMethod = (payload['payment_method'] ?? 'cash').toString();
+    final memberType = (payload['member_type'] ?? '').toString().trim();
 
     final itemsRaw = (payload['items'] as List?) ?? const [];
     final items = <Map<String, dynamic>>[
@@ -214,6 +224,7 @@ class LocalStore {
       'occurred_at': occurredAt,
       'created_at': createdAt,
       'payment_method': paymentMethod,
+      if (memberType.isNotEmpty) 'member_type': memberType,
       'description': description,
       'reference': payload['reference'],
       'status': 'posted',
@@ -264,7 +275,14 @@ class LocalStore {
     List<Map<String, dynamic>> cats;
 
     if (replace && incomingCategories != null && incomingCategories.isNotEmpty) {
-      cats = [for (final c in incomingCategories) Map<String, dynamic>.from(c)];
+      cats = [
+        for (final c in incomingCategories)
+          if (!(c['direction'] == 'expense' && _removedExpenseCategories.contains('${c['name']}')))
+            Map<String, dynamic>.from(c),
+      ];
+      if (cats.isEmpty) {
+        cats = [for (final c in defaultCategories) Map<String, dynamic>.from(c)];
+      }
       await prefs.setString(_categoriesKey, jsonEncode(cats));
     } else {
       cats = await categories();
@@ -274,6 +292,7 @@ class LocalStore {
           final name = (ic['name'] ?? '').toString().trim();
           final dir = (ic['direction'] ?? 'income').toString().trim();
           if (name.isEmpty) continue;
+          if (dir == 'expense' && _removedExpenseCategories.contains(name)) continue;
           final exists = cats.any((c) =>
               c['direction'] == dir &&
               c['name'].toString().toLowerCase() == name.toLowerCase());
@@ -317,6 +336,7 @@ class LocalStore {
       final occurredAt = _validIso(raw['occurred_at']) ?? nowIso;
       final createdAt = _validIso(raw['created_at']) ?? occurredAt;
       final method = _validMethod(raw['payment_method']);
+      final memberType = (raw['member_type'] ?? '').toString().trim();
       final description = (raw['description'] ?? '-').toString().trim();
       final status = (raw['status'] ?? 'posted').toString() == 'void' ? 'void' : 'posted';
 
@@ -347,6 +367,7 @@ class LocalStore {
         'occurred_at': occurredAt,
         'created_at': createdAt,
         'payment_method': method,
+        if (memberType.isNotEmpty) 'member_type': memberType,
         'description': description.isEmpty ? '-' : description,
         'reference': raw['reference'],
         'status': status,
