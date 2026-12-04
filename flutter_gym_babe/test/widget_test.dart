@@ -24,11 +24,11 @@ void main() {
 
   test('LocalStore stamps created_at separately from occurred_at and calculates summary', () async {
     final cats = await LocalStore.instance.categories();
-    expect(cats.length, 10);
+    expect(cats.length, 6);
 
     final barangCat = cats.firstWhere((c) => c['tracks_margin'] == true);
     final membershipCat = cats.firstWhere((c) => c['name'] == 'Membership');
-    final sewaCat = cats.firstWhere((c) => c['name'] == 'Sewa');
+    final persediaanCat = cats.firstWhere((c) => c['name'] == 'Persediaan');
 
     final inputTime = DateTime(2026, 11, 29, 13, 45);
     final txDate = DateTime(2026, 11, 28, 10, 0);
@@ -71,7 +71,7 @@ void main() {
     await LocalStore.instance.createEntry(
       {
         'direction': 'expense',
-        'category_id': sewaCat['id'],
+        'category_id': persediaanCat['id'],
         'amount': 50000,
         'occurred_at': DateTime(2026, 11, 29, 11, 0).toIso8601String(),
         'payment_method': 'cash',
