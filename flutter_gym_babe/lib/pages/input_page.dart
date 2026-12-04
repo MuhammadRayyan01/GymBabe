@@ -362,11 +362,18 @@ class _InputPageState extends State<InputPage> {
 
     setState(() => _saving = true);
     try {
-      // Optimistic UI: langsung tersimpan di memori + IndexedDB dan sync background ke Supabase
       final created = await _store.createEntry(payload);
       draft.clear();
-      final offlineNote = _store.isCloudConfigured && !_store.isOnline ? ' • masuk antrean sync offline' : '';
-      _message('Transaksi tersimpan (${shortTime(created['created_at']?.toString())})$offlineNote.');
+      final timeStr = shortTime(created['created_at']?.toString());
+      if (_store.syncError != null) {
+        _message('Tersimpan lokal ($timeStr), gagal masuk database: ${_store.syncError}');
+      } else if (_store.isCloudConfigured && !_store.isOnline) {
+        _message('Transaksi tersimpan lokal ($timeStr) • masuk antrean sync offline.');
+      } else if (_store.isCloudConfigured) {
+        _message('Transaksi tersimpan ke database Cloud ($timeStr).');
+      } else {
+        _message('Transaksi tersimpan lokal ($timeStr).');
+      }
     } catch (e) {
       _message(e.toString());
     } finally {
@@ -412,7 +419,11 @@ class _InputPageState extends State<InputPage> {
     if (confirmed != true) return;
     try {
       await _store.voidEntry('${entry['id']}');
-      _message('Entri dibatalkan.');
+      if (_store.syncError != null) {
+        _message('Dibatalkan lokal, gagal sync cloud: ${_store.syncError}');
+      } else {
+        _message('Entri dibatalkan.');
+      }
     } catch (e) {
       _message(e.toString());
     }
@@ -451,6 +462,7 @@ class _InputPageState extends State<InputPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_store.syncError != null) _syncWarningCard(_store.syncError!),
                     _summaryStrip(width, isDesktopPos: isDesktopPos),
                     const SizedBox(height: 14),
                     if (wideSplit)
@@ -480,6 +492,32 @@ class _InputPageState extends State<InputPage> {
       },
     );
   }
+
+  Widget _syncWarningCard(String message) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: cOfflineBg,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: cOfflineBorder),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.warning_amber_rounded, size: 17, color: cOfflineFg),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(message, style: const TextStyle(fontSize: 12, color: cOfflineFg)),
+              ),
+              TextButton(
+                onPressed: _store.isSyncing ? null : () => _store.syncWithCloud(),
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                child: const Text('Sync Ulang'),
+              ),
+            ],
+          ),
+        ),
+      );
 
   Widget _summaryStrip(double width, {required bool isDesktopPos}) {
     final data = _store.monthSummary;

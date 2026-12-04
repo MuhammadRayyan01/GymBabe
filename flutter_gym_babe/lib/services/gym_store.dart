@@ -11,8 +11,8 @@ import 'supabase_service.dart';
 /// Implements:
 /// - **Stale-While-Revalidate (SWR):** hydrates immediately from IndexedDB so screens render
 ///   with zero full-screen spinners, then syncs against Supabase Cloud as the source of truth.
-/// - **Optimistic UI:** creates and voids entries in memory + IndexedDB instantaneously,
-///   then pushes to Supabase asynchronously (or queues in `_pendingSyncIds` when offline).
+/// - **Cloud-confirmed Writes when Online:** awaits Supabase upsert when online so insert/RLS errors
+///   surface immediately, while still falling back to `_pendingSyncIds` queue when offline.
 /// - **Offline Fallback:** seamlessly serves the latest IndexedDB snapshot whenever
 ///   `navigator.onLine == false` or cloud requests fail.
 class GymStore extends ChangeNotifier {
@@ -231,8 +231,8 @@ class GymStore extends ChangeNotifier {
     return false;
   }
 
-  /// Optimistic creation: persists immediately to IndexedDB and updates memory in 0ms,
-  /// then syncs to Supabase in the background (or queues offline).
+  /// Creates entry locally first, then awaits cloud push when online & configured
+  /// so insert errors (e.g. RLS/HTTP 4xx) are surfaced immediately.
   Future<Map<String, dynamic>> createEntry(Map<String, dynamic> payload) async {
     final created = await _local.createEntry(payload);
     final entryId = '${created['id']}';
@@ -247,14 +247,16 @@ class GymStore extends ChangeNotifier {
     }
     notifyListeners();
 
+    if (_connectivity != null) {
+      _isOnline = _connectivity!.isOnline;
+    }
     if (isCloudConfigured && _isOnline) {
-      unawaited(_pushEntryToCloud(created));
+      await _pushEntryToCloud(created);
     }
     return created;
   }
 
-  /// Optimistic void: marks void immediately in IndexedDB and removes from active view,
-  /// then syncs void status to Supabase asynchronously.
+  /// Marks void locally first, then awaits cloud void update when online & configured.
   Future<void> voidEntry(String entryId) async {
     await _local.voidEntry(entryId);
     _entries = _entries.where((e) => '${e['id']}' != entryId).toList();
@@ -266,11 +268,14 @@ class GymStore extends ChangeNotifier {
     }
     notifyListeners();
 
+    if (_connectivity != null) {
+      _isOnline = _connectivity!.isOnline;
+    }
     if (isCloudConfigured && _isOnline) {
       final raw = await _local.allRawEntries();
       final match = raw.where((e) => '${e['id']}' == entryId).toList();
       if (match.isNotEmpty) {
-        unawaited(_pushEntryToCloud(match.first));
+        await _pushEntryToCloud(match.first);
       }
     }
   }
@@ -291,7 +296,7 @@ class GymStore extends ChangeNotifier {
       _syncError = e.message;
       notifyListeners();
     } catch (e) {
-      _syncError = 'Sinkronisasi tertunda (disimpan di antrean offline).';
+      _syncError = 'Gagal kirim ke cloud ($e) — disimpan di antrean offline.';
       notifyListeners();
     }
   }
@@ -324,7 +329,6 @@ class GymStore extends ChangeNotifier {
       return (synced: false, message: 'Supabase belum dikonfigurasi (mode lokal aktif).');
     }
 
-    // Refresh browser online state before making network calls.
     if (_connectivity != null) {
       _isOnline = _connectivity!.isOnline;
     }
@@ -345,11 +349,12 @@ class GymStore extends ChangeNotifier {
       // 1. Flush any locally queued entries/voids first.
       final localRaw = await _local.allRawEntries();
       if (_pendingSyncIds.isNotEmpty) {
-        final toPush = localRaw.where((e) => _pendingSyncIds.contains('${e['id']}')).toList();
+        final pushedIds = Set<String>.from(_pendingSyncIds);
+        final toPush = localRaw.where((e) => pushedIds.contains('${e['id']}')).toList();
         if (toPush.isNotEmpty) {
           await _supabase.upsertEntries(cfg, toPush);
         }
-        _pendingSyncIds = {};
+        _pendingSyncIds = {..._pendingSyncIds}..removeAll(pushedIds);
         await _local.savePendingSyncIds(_pendingSyncIds);
       }
 
@@ -371,7 +376,7 @@ class GymStore extends ChangeNotifier {
       _syncError = e.message;
       return (synced: false, message: e.message);
     } catch (e) {
-      _syncError = 'Gagal menyinkronkan ke cloud — menampilkan data cache lokal.';
+      _syncError = 'Gagal menyinkronkan ke cloud ($e) — menampilkan data cache lokal.';
       return (synced: false, message: _syncError!);
     } finally {
       _isSyncing = false;
