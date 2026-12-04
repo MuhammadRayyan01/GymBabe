@@ -279,12 +279,17 @@ class _BackupPageState extends State<BackupPage> {
                   child: const Icon(Icons.offline_pin_outlined, color: cPrimary),
                 ),
                 const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Penyimpanan Lokal Aktif', style: headline(16)),
-                    const Text('100% offline • data aman di browser perangkat ini', style: TextStyle(fontSize: 12, color: cSub)),
-                  ],
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Penyimpanan Lokal Aktif', style: headline(16)),
+                      const Text(
+                        '100% offline • data aman di browser perangkat ini',
+                        style: TextStyle(fontSize: 12, color: cSub),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -318,7 +323,7 @@ class _BackupPageState extends State<BackupPage> {
               children: [
                 const Icon(Icons.download_outlined, color: cPrimary),
                 const SizedBox(width: 8),
-                Text('Export / Cadangkan Data', style: headline(18)),
+                Expanded(child: Text('Export / Cadangkan Data', style: headline(18))),
               ],
             ),
             const SizedBox(height: 8),
@@ -369,7 +374,7 @@ class _BackupPageState extends State<BackupPage> {
               children: [
                 const Icon(Icons.upload_file_outlined, color: cTertiary),
                 const SizedBox(width: 8),
-                Text('Import / Pulihkan Data', style: headline(18)),
+                Expanded(child: Text('Import / Pulihkan Data', style: headline(18))),
               ],
             ),
             const SizedBox(height: 8),
@@ -415,7 +420,12 @@ class _BackupPageState extends State<BackupPage> {
               children: [
                 Icon(Icons.shield_outlined, size: 18, color: cPrimary),
                 SizedBox(width: 8),
-                Text('Tips Keamanan Data Offline', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: cText)),
+                Expanded(
+                  child: Text(
+                    'Tips Keamanan Data Offline',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: cText),
+                  ),
+                ),
               ],
             ),
             SizedBox(height: 8),

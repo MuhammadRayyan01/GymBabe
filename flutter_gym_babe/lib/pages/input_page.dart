@@ -566,6 +566,7 @@ class _InputPageState extends State<InputPage> {
                 decoration: InputDecoration(
                   labelText: 'Nomor KTP (16 digit)',
                   border: const OutlineInputBorder(),
+                  helperMaxLines: 2,
                   helperText: draft.ktpMatched == true
                       ? 'KTP terdaftar di database • otomatis terdeteksi Member Lama'
                       : draft.ktpMatched == false
@@ -727,49 +728,86 @@ class _InputPageState extends State<InputPage> {
               ),
             )
           else
-            for (final entry in entries)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                onTap: () => showEntryDetailDialog(context, entry),
-                leading: CircleAvatar(
-                  backgroundColor: entry['direction'] == 'income' ? const Color(0xFFE8F1E9) : const Color(0xFFF8E8E5),
-                  child: Icon(entry['direction'] == 'income' ? Icons.add : Icons.remove, color: entry['direction'] == 'income' ? cPrimary : const Color(0xFFB45345)),
-                ),
-                title: Text(
-                  entryItemSummary(entry).isNotEmpty
-                      ? '${entryItemSummary(entry)} — ${entry['description']}'
-                      : '${entry['description']}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${(entry['category'] as Map?)?['name'] ?? ''}'
-                      '${(entry['member_type'] ?? '').toString().trim().isNotEmpty ? ' (${entry['member_type']})' : ''}'
-                      ' • Tgl ${shortDate('${entry['occurred_at']}')}',
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        const Icon(Icons.schedule, size: 13, color: cPrimary),
-                        const SizedBox(width: 4),
-                        Text(
+            for (final entry in entries) _historyTile(entry),
+        ]),
+      ),
+    );
+  }
+
+  Widget _historyTile(Map<String, dynamic> entry) {
+    final isIncome = entry['direction'] == 'income';
+    final catName = '${(entry['category'] as Map?)?['name'] ?? ''}';
+    final memberType = (entry['member_type'] ?? '').toString().trim();
+    final itemSummary = entryItemSummary(entry);
+    final title = itemSummary.isNotEmpty ? '$itemSummary — ${entry['description']}' : '${entry['description']}';
+
+    return InkWell(
+      onTap: () => showEntryDetailDialog(context, entry),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              backgroundColor: isIncome ? const Color(0xFFE8F1E9) : const Color(0xFFF8E8E5),
+              child: Icon(
+                isIncome ? Icons.add : Icons.remove,
+                color: isIncome ? cPrimary : const Color(0xFFB45345),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: cText),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(money(entry['amount']), style: const TextStyle(fontWeight: FontWeight.w700, color: cText)),
+                      IconButton(
+                        tooltip: 'Batalkan entri',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                        onPressed: () => _voidEntry(entry),
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '$catName${memberType.isNotEmpty ? ' ($memberType)' : ''} • Tgl ${shortDate('${entry['occurred_at']}')}',
+                    style: const TextStyle(fontSize: 13, color: cSub),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      const Icon(Icons.schedule, size: 13, color: cPrimary),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
                           'Diinput ${shortDateTime(entryCreatedAt(entry))}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cPrimary),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
-                isThreeLine: true,
-                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(money(entry['amount']), style: const TextStyle(fontWeight: FontWeight.w700)),
-                  IconButton(tooltip: 'Batalkan entri', onPressed: () => _voidEntry(entry), icon: const Icon(Icons.delete_outline)),
-                ]),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-        ]),
+            ),
+          ],
+        ),
       ),
     );
   }
