@@ -302,12 +302,9 @@ class _BackupPageState extends State<BackupPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Cloud Sync (Supabase) & Backup Offline', style: headline(20)),
+                  Text('Cloud Sync & Backup Offline', style: headline(20)),
                   const SizedBox(height: 4),
-                  Text(
-                    'Cache lokal disimpan di ${_store.storageEngine} agar tetap bisa dibuka saat internet mati, dan dapat disinkronkan ke Supabase Cloud untuk multi-perangkat (PC Kasir + HP Owner).',
-                    style: const TextStyle(fontSize: 12.5, color: cSub),
-                  ),
+                  
                   const SizedBox(height: 14),
                   if (_needsBackupReminder) _reminderBanner(),
                   _cloudStatusCard(),
