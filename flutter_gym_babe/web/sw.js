@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'gymbabe-offline-v4';
+const CACHE_NAME = 'gymbabe-offline-v5';
 
 const PRECACHE_URLS = [
   './',
