@@ -16,17 +16,10 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final base = ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: cPrimary),
-      scaffoldBackgroundColor: cBg,
-      fontFamily: 'NunitoSans',
-      visualDensity: VisualDensity.standard,
-    );
     return MaterialApp(
       title: 'GymBabe POS & Management',
       debugShowCheckedModeBanner: false,
-      theme: base,
+      theme: buildAppTheme(),
       home: const AppShell(),
     );
   }

@@ -23,6 +23,39 @@ const cSyncFg = Color(0xFF205A7A);
 const double kMobileBreakpoint = 768.0;
 const double kDesktopPosBreakpoint = 1024.0;
 
+const double kButtonRadius = 8.0;
+const OutlinedBorder kButtonShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(kButtonRadius)),
+);
+
+ThemeData buildAppTheme() {
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: ColorScheme.fromSeed(seedColor: cPrimary),
+    scaffoldBackgroundColor: cBg,
+    fontFamily: 'NunitoSans',
+    visualDensity: VisualDensity.standard,
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(shape: kButtonShape),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(shape: kButtonShape),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(shape: kButtonShape),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(shape: kButtonShape),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(shape: kButtonShape),
+    ),
+    chipTheme: const ChipThemeData(
+      shape: kButtonShape,
+    ),
+  );
+}
+
 const methodLabel = {'cash': 'Tunai', 'transfer': 'Transfer', 'card': 'Kartu', 'other': 'Lainnya'};
 
 TextStyle headline(double size) => TextStyle(

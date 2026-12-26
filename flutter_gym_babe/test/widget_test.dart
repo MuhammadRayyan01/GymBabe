@@ -3,9 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_gym_babe/app_shell.dart';
+import 'package:flutter_gym_babe/main.dart';
 import 'package:flutter_gym_babe/services/backup_service.dart';
 import 'package:flutter_gym_babe/services/gym_store.dart';
 import 'package:flutter_gym_babe/services/local_store.dart';
+import 'package:flutter_gym_babe/theme.dart';
 
 void main() {
   setUp(() {
@@ -62,6 +64,61 @@ void main() {
     GymStore.instance.setOnlineForTest(false);
     await tester.pump();
     expect(find.textContaining('Mode Offline - Menampilkan data terakhir'), findsOneWidget);
+  });
+
+  testWidgets('All pages use rectangular 8px rounded button shapes instead of full pill shapes', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    final theme = Theme.of(tester.element(find.byType(AppShell)));
+    expect(theme.filledButtonTheme.style?.shape?.resolve({}), equals(kButtonShape));
+    expect(theme.outlinedButtonTheme.style?.shape?.resolve({}), equals(kButtonShape));
+    expect(theme.elevatedButtonTheme.style?.shape?.resolve({}), equals(kButtonShape));
+    expect(theme.textButtonTheme.style?.shape?.resolve({}), equals(kButtonShape));
+    expect(theme.segmentedButtonTheme.style?.shape?.resolve({}), equals(kButtonShape));
+
+    // Verify rendered FilledButton on Dashboard ("Tambah Data Baris") resolves to RoundedRectangleBorder(8)
+    final addButtonMaterial = tester.widget<Material>(
+      find.descendant(
+        of: find.widgetWithText(FilledButton, 'Tambah Data Baris'),
+        matching: find.byType(Material),
+      ).first,
+    );
+    expect(addButtonMaterial.shape, equals(kButtonShape));
+
+    // Switch to Input Data and verify SegmentedButton & FilledButton render cleanly
+    await tester.tap(find.text('Input Data'));
+    await tester.pumpAndSettle();
+    final saveButtonMaterial = tester.widget<Material>(
+      find.descendant(
+        of: find.widgetWithText(FilledButton, 'Simpan Transaksi'),
+        matching: find.byType(Material),
+      ).first,
+    );
+    expect(saveButtonMaterial.shape, equals(kButtonShape));
+
+    // Switch to Backup & Data and verify FilledButton & OutlinedButton
+    await tester.tap(find.text('Backup & Data'));
+    await tester.pumpAndSettle();
+    final backupOutlinedMaterial = tester.widget<Material>(
+      find.descendant(
+        of: find.widgetWithText(OutlinedButton, 'Hubungkan Supabase'),
+        matching: find.byType(Material),
+      ).first,
+    );
+    expect(
+      backupOutlinedMaterial.shape,
+      isA<RoundedRectangleBorder>().having(
+        (s) => s.borderRadius,
+        'borderRadius',
+        BorderRadius.circular(kButtonRadius),
+      ),
+    );
   });
 
   test('GymStore optimistic createEntry, quickSearch, and voidEntry update state immediately', () async {

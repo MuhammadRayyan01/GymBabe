@@ -456,7 +456,7 @@ class _AppShellState extends State<AppShell> {
                   backgroundColor: cPrimary,
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   minimumSize: const Size(0, 34),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: kButtonShape,
                 ),
               ),
             ],
@@ -520,12 +520,12 @@ class _AppShellState extends State<AppShell> {
               : 'Online • Penyimpanan lokal ${_store.storageEngine}. Hubungkan Supabase di tab Backup & Data untuk sync multi-perangkat.',
       child: InkWell(
         onTap: () => setState(() => _index = 2),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(kButtonRadius),
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 11, vertical: 5),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(kButtonRadius),
             border: Border.all(color: border),
           ),
           child: Row(

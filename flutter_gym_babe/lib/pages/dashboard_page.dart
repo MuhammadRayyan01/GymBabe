@@ -1183,7 +1183,7 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _seriesToggle(String key, Color color, String label) {
     final active = _activeSeries.contains(key);
     return InkWell(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(kButtonRadius),
       onTap: () => setState(() {
         if (active) {
           _activeSeries.remove(key);
@@ -1196,7 +1196,7 @@ class _DashboardPageState extends State<DashboardPage> {
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
           color: active ? color.withAlpha(24) : cBg,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(kButtonRadius),
           border: Border.all(color: active ? color.withAlpha(110) : cLine),
         ),
         child: Row(
