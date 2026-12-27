@@ -80,33 +80,51 @@ CREATE TRIGGER trg_gymbabe_entries_updated_at
 
 -- 3. Table Grants & Row Level Security (RLS)
 -- Mengizinkan akses aplikasi PWA GymBabe menggunakan Publishable / Anon Key.
--- Untuk isolasi cabang/toko, gunakan gym_code unik di pengaturan Cloud Sync aplikasi.
+-- Prinsip least-privilege untuk mode tanpa login saat ini:
+--   * gymbabe_categories: read-only (SELECT) untuk anon, karena PWA hanya membaca kategori.
+--   * gymbabe_entries   : SELECT, INSERT, UPDATE (tanpa DELETE fisik; pembatalan memakai status='void').
+-- CATATAN KEAMANAN: Karena PWA berjalan di publik dengan anon/publishable key tanpa Supabase Auth,
+-- siapa pun yang mengekstrak key dari bundle web dapat mengakses gymbabe_entries (termasuk member_ktp).
+-- Untuk proteksi produksi yang ketat, aktifkan Supabase Auth dan batasi policy hanya ke role `authenticated`.
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.gymbabe_categories TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.gymbabe_entries TO anon, authenticated;
+
+REVOKE ALL ON public.gymbabe_categories FROM anon, authenticated;
+GRANT SELECT ON public.gymbabe_categories TO anon, authenticated;
+
+REVOKE ALL ON public.gymbabe_entries FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.gymbabe_entries TO anon, authenticated;
 
 ALTER TABLE public.gymbabe_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.gymbabe_entries ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "gymbabe_categories_read" ON public.gymbabe_categories;
+DROP POLICY IF EXISTS "gymbabe_categories_write" ON public.gymbabe_categories;
 CREATE POLICY "gymbabe_categories_read"
   ON public.gymbabe_categories
   FOR SELECT
   TO anon, authenticated
   USING (true);
 
-DROP POLICY IF EXISTS "gymbabe_categories_write" ON public.gymbabe_categories;
-CREATE POLICY "gymbabe_categories_write"
-  ON public.gymbabe_categories
-  FOR ALL
+DROP POLICY IF EXISTS "gymbabe_entries_all" ON public.gymbabe_entries;
+DROP POLICY IF EXISTS "gymbabe_entries_select" ON public.gymbabe_entries;
+DROP POLICY IF EXISTS "gymbabe_entries_insert" ON public.gymbabe_entries;
+DROP POLICY IF EXISTS "gymbabe_entries_update" ON public.gymbabe_entries;
+
+CREATE POLICY "gymbabe_entries_select"
+  ON public.gymbabe_entries
+  FOR SELECT
   TO anon, authenticated
-  USING (true)
+  USING (true);
+
+CREATE POLICY "gymbabe_entries_insert"
+  ON public.gymbabe_entries
+  FOR INSERT
+  TO anon, authenticated
   WITH CHECK (true);
 
-DROP POLICY IF EXISTS "gymbabe_entries_all" ON public.gymbabe_entries;
-CREATE POLICY "gymbabe_entries_all"
+CREATE POLICY "gymbabe_entries_update"
   ON public.gymbabe_entries
-  FOR ALL
+  FOR UPDATE
   TO anon, authenticated
   USING (true)
   WITH CHECK (true);

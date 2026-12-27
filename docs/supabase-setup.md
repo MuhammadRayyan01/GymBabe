@@ -41,3 +41,18 @@ Agar setiap PC kasir dan HP owner yang membuka `https://muhammadrayyan01.github.
 ## Cara Kerja Mode Offline & Multi-Perangkat
 - **Online:** Setiap transaksi baru/pembatalan langsung muncul instan di layar (*Optimistic UI*), tersimpan di **IndexedDB**, dan dikirim ke Supabase di latar belakang.
 - **Offline (Internet Mati):** Badge di header otomatis berubah menjadi kuning/merah **"Mode Offline - Menampilkan data terakhir"**. Semua data tetap bisa dibaca dari IndexedDB tanpa error. Transaksi baru yang dicatat saat offline disimpan di antrean lokal dan otomatis dikirim ke Supabase begitu internet kembali menyala.
+
+---
+
+## Menjaga Supabase Free Tier Tetap Aktif (Anti Auto-Pause)
+- **Kenapa perlu keep-alive:** Supabase Free Tier tidak menghapus/me-reset data, tetapi akan masuk mode **auto-pause** setelah ~7 hari berturut-turut tanpa aktivitas/query ke database. Tidak perlu melakukan backup → commit & push → redeploy PWA.
+- **Workflow terpisah:** [`.github/workflows/keep-supabase-alive.yml`](../.github/workflows/keep-supabase-alive.yml) berjalan otomatis setiap 3 hari (`0 2 */3 * *` UTC / 09:00 WIB) dan bisa dites manual lewat tab **Actions → Keep Supabase Alive → Run workflow**.
+- **Request ringan & aman:** Workflow mengirim request `GET` read-only ke `/rest/v1/gymbabe_categories?select=id&limit=1` memakai `SUPABASE_URL` dan `SUPABASE_ANON_KEY` (dari Repository Variables atau Secrets) tanpa membangun ulang Flutter Web PWA, dan memverifikasi status **HTTP 200**.
+- **Catatan batas 60 hari GitHub Actions (repo public):** Selama repositori ini masih berstatus **public**, GitHub akan menonaktifkan otomatis scheduled workflow (`cron`) jika tidak ada aktivitas commit selama **60 hari**. Jika itu terjadi, aktifkan kembali melalui **Actions → Keep Supabase Alive → Enable workflow** (atau lakukan commit ringan).
+
+---
+
+## Catatan Keamanan & Row Level Security (RLS)
+- Gunakan hanya **Publishable / Anon Key** (`sb_publishable_...` atau anon JWT) di frontend dan GitHub Actions. **Jangan pernah** menaruh `service_role` / `sb_secret_...` key di kode, workflow frontend, atau riwayat commit.
+- Skema terbaru di [`docs/supabase-schema.sql`](./supabase-schema.sql) membatasi `gymbabe_categories` menjadi **read-only (`SELECT`)** dan menghapus izin `DELETE` fisik pada `gymbabe_entries` (pembatalan transaksi memakai soft-void `status = 'void'`).
+- **Keterbatasan saat ini:** Selama PWA belum memakai **Supabase Auth** (login admin), policy `SELECT`/`INSERT`/`UPDATE` pada `gymbabe_entries` masih terbuka bagi role `anon`. Karena URL dan anon key tertanam di bundle web publik, disarankan menambahkan Supabase Auth dan membatasi RLS ke role `authenticated` sebelum menyimpan data sensitif (seperti `member_ktp`) secara luas.

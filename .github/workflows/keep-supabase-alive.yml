@@ -1,0 +1,73 @@
+name: Keep Supabase Alive
+
+on:
+  schedule:
+    # Run every 3 days at 02:00 UTC (09:00 WIB) to prevent Supabase Free Tier ~7-day auto-pause.
+    # Note: On public GitHub repos, scheduled workflows are automatically disabled after 60 days
+    # without commits. Re-enable manually from the Actions tab if that happens.
+    - cron: "0 2 */3 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: "keep-supabase-alive"
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Supabase REST API (read-only)
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+
+          base_url="$(printf '%s' "$SUPABASE_URL" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          anon_key="$(printf '%s' "$SUPABASE_ANON_KEY" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+
+          if [ -z "$base_url" ] || [ -z "$anon_key" ]; then
+            echo "::error::SUPABASE_URL and SUPABASE_ANON_KEY must be set in repository Actions variables or secrets."
+            exit 1
+          fi
+
+          # Normalize URL (strip trailing slashes and optional /rest/v1 suffix),
+          # matching SupabaseConfig.normalizeUrl in Flutter.
+          while [[ "$base_url" == */ ]]; do
+            base_url="${base_url%/}"
+          done
+          if [[ "${base_url,,}" == */rest/v1 ]]; then
+            base_url="${base_url%/*/*}"
+          fi
+
+          endpoint="${base_url}/rest/v1/gymbabe_categories?select=id&limit=1"
+
+          headers=(
+            -H "apikey: ${anon_key}"
+            -H "Accept: application/json"
+          )
+
+          # Only attach Authorization Bearer for legacy 3-segment JWT anon keys.
+          # New sb_publishable_* keys use the apikey header alone.
+          if [[ "$anon_key" =~ ^[^.]+\.[^.]+\.[^.]+$ ]]; then
+            headers+=(-H "Authorization: Bearer ${anon_key}")
+          fi
+
+          http_code="$(curl -sfS \
+            --max-time 20 \
+            --retry 2 \
+            --retry-delay 5 \
+            -o /dev/null \
+            -w "%{http_code}" \
+            "${headers[@]}" \
+            "$endpoint")"
+
+          if [ "$http_code" != "200" ]; then
+            echo "::error::Unexpected HTTP status from Supabase keep-alive ping: ${http_code} (expected 200)."
+            exit 1
+          fi
+
+          echo "Supabase keep-alive ping succeeded (HTTP ${http_code})."
