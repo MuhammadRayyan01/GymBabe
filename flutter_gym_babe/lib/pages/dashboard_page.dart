@@ -492,7 +492,9 @@ class _DashboardPageState extends State<DashboardPage> {
                   children: [
                     const Icon(Icons.inventory_2_outlined, size: 17, color: cPrimary),
                     const SizedBox(width: 7),
-                    Text('Stok & Harga Barang Tersedia', style: headline(15)),
+                    Flexible(
+                      child: Text('Stok & Harga Barang Tersedia', style: headline(15)),
+                    ),
                   ],
                 ),
                 Wrap(

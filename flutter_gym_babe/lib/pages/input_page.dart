@@ -1068,7 +1068,10 @@ class _InputPageState extends State<InputPage> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Total Otomatis', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cPrimary)),
+                        const Expanded(
+                          child: Text('Total Otomatis', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cPrimary)),
+                        ),
+                        const SizedBox(width: 8),
                         Text(money(calcTotal), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: cPrimary)),
                       ],
                     ),
@@ -1360,7 +1363,10 @@ class _InputPageState extends State<InputPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Total Pengeluaran', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: cText)),
+                          const Expanded(
+                            child: Text('Total Pengeluaran', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: cText)),
+                          ),
+                          const SizedBox(width: 8),
                           Text(money(wholesale), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: cExpense)),
                         ],
                       ),
@@ -1368,7 +1374,10 @@ class _InputPageState extends State<InputPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Modal / satuan', style: TextStyle(fontSize: 11, color: cSub)),
+                          const Expanded(
+                            child: Text('Modal / satuan', style: TextStyle(fontSize: 11, color: cSub)),
+                          ),
+                          const SizedBox(width: 8),
                           Text(money(unitCost), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: cText)),
                         ],
                       ),
@@ -1377,7 +1386,10 @@ class _InputPageState extends State<InputPage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text('Margin / satuan', style: TextStyle(fontSize: 11, color: cSub)),
+                            const Expanded(
+                              child: Text('Margin / satuan', style: TextStyle(fontSize: 11, color: cSub)),
+                            ),
+                            const SizedBox(width: 8),
                             Text(
                               '${margin >= 0 ? '+' : ''}${money(margin)}',
                               style: TextStyle(
@@ -1588,10 +1600,13 @@ class _InputPageState extends State<InputPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Total (${selected.length} barang • ${formatQty(totalQty)} item)',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cPrimary),
+                  Expanded(
+                    child: Text(
+                      'Total (${selected.length} barang • ${formatQty(totalQty)} item)',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cPrimary),
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     money(totalAmount),
                     style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: cPrimary),
@@ -1603,7 +1618,10 @@ class _InputPageState extends State<InputPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Estimasi laba kotor', style: TextStyle(fontSize: 11, color: cSub)),
+                    const Expanded(
+                      child: Text('Estimasi laba kotor', style: TextStyle(fontSize: 11, color: cSub)),
+                    ),
+                    const SizedBox(width: 8),
                     Text(
                       money(estProfit),
                       style: TextStyle(
