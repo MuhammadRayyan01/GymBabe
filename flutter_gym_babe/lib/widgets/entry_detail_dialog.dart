@@ -11,7 +11,8 @@ Future<void> showEntryDetailDialog(BuildContext context, Map<String, dynamic> en
   final occurredDate = shortDate(occurredStr);
   final createdDate = shortDate(createdStr);
   final dateDiffers = occurredDate != createdDate && occurredDate != '-' && createdDate != '-';
-  final items = (entry['items'] as List?) ?? const [];
+  final items = ((entry['items'] as List?) ?? const []).whereType<Map>().toList();
+  final isPersediaan = !isIncome && category.trim().toLowerCase() == 'persediaan';
 
   return showDialog<void>(
     context: context,
@@ -95,24 +96,15 @@ Future<void> showEntryDetailDialog(BuildContext context, Map<String, dynamic> en
               _detailRow('Keterangan', '${entry['description'] ?? '-'}'),
               if (items.isNotEmpty) ...[
                 const Divider(height: 20, color: cLine),
-                const Text(
-                  'Detail Barang',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: cSub),
+                Text(
+                  items.length > 1 ? 'Detail Barang (${items.length} item)' : 'Detail Barang',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: cSub),
                 ),
                 const SizedBox(height: 6),
-                for (final raw in items)
-                  if (raw is Map) ...[
-                    _detailRow('Nama Barang', '${raw['item_name'] ?? '-'}'),
-                    _detailRow('Kuantitas', _qtyLabel(raw['quantity'])),
-                    _detailRow('Harga Barang', money(raw['unit_revenue'])),
-                    _detailRow(
-                      isIncome ? 'Keuntungan' : 'Total',
-                      money((((double.tryParse('${raw['quantity']}') ?? 0) *
-                              (double.tryParse('${raw['unit_revenue']}') ?? 0)))
-                          .round()),
-                      bold: true,
-                    ),
-                  ],
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0) const Divider(height: 14, color: cLine),
+                  ..._buildItemRows(items[i], isIncome: isIncome, isPersediaan: isPersediaan),
+                ],
               ],
               const Divider(height: 20, color: cLine),
               Text(
@@ -157,7 +149,30 @@ Widget _detailRow(String label, String value, {bool bold = false}) => Padding(
       ),
     );
 
-String _qtyLabel(Object? raw) {
-  final n = double.tryParse('$raw') ?? 0;
-  return n == n.roundToDouble() ? '${n.round()}' : n.toStringAsFixed(2);
+List<Widget> _buildItemRows(Map raw, {required bool isIncome, required bool isPersediaan}) {
+  final qty = double.tryParse('${raw['quantity']}') ?? 0;
+  final unitRev = int.tryParse('${raw['unit_revenue']}') ?? 0;
+  final unitCost = int.tryParse('${raw['unit_cost']}') ?? 0;
+  final wholesale = int.tryParse('${raw['wholesale_price']}') ?? 0;
+
+  if (isPersediaan) {
+    final totalCost = wholesale > 0 ? wholesale : (unitCost > 0 ? (unitCost * qty).round() : 0);
+    return [
+      _detailRow('Nama Barang', '${raw['item_name'] ?? '-'}'),
+      _detailRow('Kuantitas', formatQty(qty)),
+      if (totalCost > 0) _detailRow('Harga Grosir', money(totalCost), bold: true),
+      if (unitCost > 0) _detailRow('Modal / Satuan', money(unitCost)),
+      _detailRow('Harga Jual / Satuan', money(unitRev)),
+    ];
+  }
+
+  final subtotal = (qty * unitRev).round();
+  final profit = isIncome && unitCost > 0 ? (qty * (unitRev - unitCost)).round() : null;
+  return [
+    _detailRow('Nama Barang', '${raw['item_name'] ?? '-'}'),
+    _detailRow('Kuantitas', formatQty(qty)),
+    _detailRow(isIncome ? 'Harga Satuan' : 'Harga Barang', money(unitRev)),
+    _detailRow(isIncome ? 'Subtotal' : 'Total', money(subtotal), bold: true),
+    if (profit != null) _detailRow('Laba Item', money(profit)),
+  ];
 }

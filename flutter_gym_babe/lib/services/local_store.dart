@@ -249,9 +249,129 @@ class LocalStore {
     };
   }
 
+  static String normalizeItemKey(String raw) => raw.trim().toLowerCase();
+
+  /// Computes aggregated inventory stock from posted `Persediaan` (in) and `Penjualan Barang` (out) entries.
+  /// - Stock is merged case-insensitively by item name.
+  /// - Selling price uses the latest `Persediaan` entry (by `occurred_at`, then `created_at`).
+  /// - Unit cost uses weighted average cost across all `Persediaan` batches.
+  /// - Legacy `Persediaan` entries without a selling price (`unit_revenue <= 0`) are excluded.
+  static List<InventoryItem> computeInventory(List<Map<String, dynamic>> postedEntries) {
+    final sorted = [
+      for (final e in postedEntries)
+        if ((e['status'] ?? 'posted').toString() == 'posted') e,
+    ]..sort((a, b) {
+        final da = DateTime.tryParse('${a['occurred_at']}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final db = DateTime.tryParse('${b['occurred_at']}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final cmp = da.compareTo(db);
+        if (cmp != 0) return cmp;
+        final ca = DateTime.tryParse('${a['created_at']}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final cb = DateTime.tryParse('${b['created_at']}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return ca.compareTo(cb);
+      });
+
+    final accMap = <String, _InventoryAcc>{};
+
+    // Pass 1: Persediaan (stock in), oldest -> newest so latest selling price wins.
+    for (final e in sorted) {
+      if ('${e['direction'] ?? ''}' != 'expense') continue;
+      final cat = e['category'] is Map ? e['category'] as Map : const {};
+      final catName = '${cat['name'] ?? e['category_name'] ?? ''}'.trim().toLowerCase();
+      if (catName != 'persediaan') continue;
+
+      final items = (e['items'] as List?) ?? const [];
+      if (items.isEmpty) continue;
+      final entryAmount = _toIntStatic(e['amount']);
+
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final name = '${raw['item_name'] ?? ''}'.trim();
+        final qty = _toDoubleStatic(raw['quantity']);
+        final sellingPrice = _toIntStatic(raw['unit_revenue']);
+        if (name.isEmpty || qty <= 0 || sellingPrice <= 0) continue;
+
+        final wholesale = _toIntStatic(raw['wholesale_price']);
+        final unitCostRaw = _toIntStatic(raw['unit_cost']);
+        final batchCost = wholesale > 0
+            ? wholesale
+            : unitCostRaw > 0
+                ? (unitCostRaw * qty).round()
+                : items.length == 1
+                    ? entryAmount
+                    : 0;
+
+        final key = normalizeItemKey(name);
+        final acc = accMap.putIfAbsent(key, () => _InventoryAcc(key: key, name: name));
+        acc.name = name;
+        acc.totalIn += qty;
+        acc.totalCostValue += batchCost;
+        acc.sellingPrice = sellingPrice;
+      }
+    }
+
+    // Pass 2: Penjualan Barang (stock out).
+    for (final e in sorted) {
+      if ('${e['direction'] ?? ''}' != 'income') continue;
+      final cat = e['category'] is Map ? e['category'] as Map : const {};
+      final catName = '${cat['name'] ?? e['category_name'] ?? ''}'.trim().toLowerCase();
+      final tracksMargin = cat['tracks_margin'] == true || e['tracks_margin'] == true;
+      if (!tracksMargin && catName != 'penjualan barang') continue;
+
+      final items = (e['items'] as List?) ?? const [];
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final key = normalizeItemKey('${raw['item_name'] ?? ''}');
+        final qty = _toDoubleStatic(raw['quantity']);
+        if (key.isEmpty || qty <= 0) continue;
+        final acc = accMap[key];
+        if (acc != null) {
+          acc.totalOut += qty;
+        }
+      }
+    }
+
+    final result = [
+      for (final acc in accMap.values)
+        InventoryItem(
+          key: acc.key,
+          name: acc.name,
+          totalIn: _roundQty(acc.totalIn),
+          totalOut: _roundQty(acc.totalOut),
+          stock: _roundQty(acc.totalIn - acc.totalOut),
+          sellingPrice: acc.sellingPrice,
+          unitCost: acc.totalIn > 0 ? (acc.totalCostValue / acc.totalIn).round() : 0,
+          totalCostValue: acc.totalCostValue,
+        ),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+    return result;
+  }
+
+  static double _roundQty(double v) => (v * 1000).round() / 1000.0;
+
+  static int _toIntStatic(Object? v) {
+    if (v is int) return v;
+    if (v is num) return v.round();
+    final cleaned = '${v ?? ''}'.replaceAll(RegExp(r'[^0-9\-]'), '');
+    return int.tryParse(cleaned) ?? 0;
+  }
+
+  static double _toDoubleStatic(Object? v) {
+    if (v is num) return v.toDouble();
+    final s = '${v ?? ''}'.replaceAll(',', '.').trim();
+    return double.tryParse(s) ?? 0;
+  }
+
+  static String _formatQtyStatic(double v) {
+    final rounded = _roundQty(v);
+    if (rounded == rounded.roundToDouble()) return '${rounded.round()}';
+    return rounded.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+
   Future<Map<String, dynamic>> createEntry(Map<String, dynamic> payload, {DateTime? nowOverride}) async {
     final now = nowOverride ?? DateTime.now();
     final cats = await categories();
+    final catById = {for (final c in cats) c['id']: c};
     final catId = _toInt(payload['category_id']);
     final cat = cats.firstWhere(
       (c) => _toInt(c['id']) == catId,
@@ -263,14 +383,19 @@ class LocalStore {
       throw const StoreException('Jumlah transaksi harus lebih dari 0.');
     }
 
-    final description = (payload['description'] ?? '').toString().trim();
-    if (description.isEmpty) {
-      throw const StoreException('Keterangan transaksi wajib diisi.');
-    }
-
     final occurredAt = (payload['occurred_at'] ?? now.toIso8601String()).toString();
     final createdAt = now.toIso8601String();
     final direction = (payload['direction'] ?? cat['direction']).toString();
+    final catNameLower = '${cat['name'] ?? ''}'.trim().toLowerCase();
+    final isProductSale = direction == 'income' && (cat['tracks_margin'] == true || catNameLower == 'penjualan barang');
+    final isInventoryExpense = direction == 'expense' && catNameLower == 'persediaan';
+
+    final rawDescription = (payload['description'] ?? '').toString().trim();
+    if (rawDescription.isEmpty && !isProductSale && !isInventoryExpense) {
+      throw const StoreException('Keterangan transaksi wajib diisi.');
+    }
+    final description = rawDescription.isEmpty ? '-' : rawDescription;
+
     final paymentMethod = (payload['payment_method'] ?? 'cash').toString();
     final memberType = (payload['member_type'] ?? '').toString().trim();
     final rawKtp = (payload['member_ktp'] ?? '').toString().trim();
@@ -287,14 +412,60 @@ class LocalStore {
         if (item is Map)
           {
             'item_name': (item['item_name'] ?? '').toString().trim(),
-            'quantity': _toDouble(item['quantity']),
+            'quantity': _roundQty(_toDouble(item['quantity'])),
             'unit_revenue': _toInt(item['unit_revenue']),
             'unit_cost': _toInt(item['unit_cost']),
+            if (_toInt(item['wholesale_price']) > 0) 'wholesale_price': _toInt(item['wholesale_price']),
           },
     ];
     for (final item in items) {
       if ((item['quantity'] as double) <= 0) {
         throw const StoreException('Kuantitas barang harus lebih dari 0 dan tidak boleh negatif.');
+      }
+    }
+
+    final all = await _rawEntries();
+
+    // Enforce inventory stock validation for product sales so stock never goes negative.
+    if (isProductSale) {
+      if (items.isEmpty) {
+        throw const StoreException('Pilih minimal 1 barang dari persediaan untuk dijual.');
+      }
+      final postedWithCats = <Map<String, dynamic>>[];
+      for (final e in all) {
+        if ((e['status'] ?? 'posted').toString() != 'posted') continue;
+        final copy = _deepCopyEntry(e);
+        final resolvedCat = catById[copy['category_id']];
+        if (resolvedCat != null) {
+          copy['category'] = Map<String, dynamic>.from(resolvedCat);
+        }
+        postedWithCats.add(copy);
+      }
+      final inventory = computeInventory(postedWithCats);
+      final invByKey = {for (final i in inventory) i.key: i};
+
+      final requestedByKey = <String, double>{};
+      final displayNameByKey = <String, String>{};
+      for (final item in items) {
+        final name = '${item['item_name'] ?? ''}'.trim();
+        final key = normalizeItemKey(name);
+        if (key.isEmpty) {
+          throw const StoreException('Nama barang tidak boleh kosong.');
+        }
+        requestedByKey[key] = (requestedByKey[key] ?? 0) + (item['quantity'] as double);
+        displayNameByKey.putIfAbsent(key, () => name);
+      }
+
+      for (final entry in requestedByKey.entries) {
+        final invItem = invByKey[entry.key];
+        if (invItem == null) {
+          throw StoreException('Barang "${displayNameByKey[entry.key]}" tidak ditemukan di data persediaan.');
+        }
+        if (entry.value > invItem.stock + 0.0001) {
+          throw StoreException(
+            'Stok "${invItem.name}" tidak mencukupi (tersedia: ${_formatQtyStatic(invItem.stock)}, diminta: ${_formatQtyStatic(entry.value)}).',
+          );
+        }
       }
     }
 
@@ -316,7 +487,6 @@ class LocalStore {
       'items': items,
     };
 
-    final all = await _rawEntries();
     all.insert(0, entry);
     await _saveEntries(all);
     return _deepCopyEntry(entry);
@@ -336,19 +506,6 @@ class LocalStore {
     }
     if (!found) throw const StoreException('Transaksi tidak ditemukan.');
     await _saveEntries(all);
-  }
-
-  Future<Map<String, dynamic>> exportSnapshot() async {
-    final cats = await categories();
-    final allEntries = await entries(all: true, includeVoid: true);
-    return {
-      'app': 'GymBabe',
-      'schema_version': 1,
-      'exported_at': DateTime.now().toIso8601String(),
-      'gym_name': await gymName,
-      'categories': cats,
-      'entries': allEntries,
-    };
   }
 
   Future<({int added, int skipped, int total})> importData({
@@ -434,9 +591,10 @@ class LocalStore {
             if (itemName.isNotEmpty && qty > 0) {
               items.add({
                 'item_name': itemName,
-                'quantity': qty,
+                'quantity': _roundQty(qty),
                 'unit_revenue': _toInt(item['unit_revenue']),
                 'unit_cost': _toInt(item['unit_cost']),
+                if (_toInt(item['wholesale_price']) > 0) 'wholesale_price': _toInt(item['wholesale_price']),
               });
             }
           }
@@ -549,6 +707,41 @@ class LocalStore {
 
   String _dateOnly(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+}
+
+class InventoryItem {
+  final String key;
+  final String name;
+  final double totalIn;
+  final double totalOut;
+  final double stock;
+  final int sellingPrice;
+  final int unitCost;
+  final int totalCostValue;
+
+  const InventoryItem({
+    required this.key,
+    required this.name,
+    required this.totalIn,
+    required this.totalOut,
+    required this.stock,
+    required this.sellingPrice,
+    required this.unitCost,
+    required this.totalCostValue,
+  });
+
+  bool get isOutOfStock => stock <= 0.0001;
+}
+
+class _InventoryAcc {
+  final String key;
+  String name;
+  double totalIn = 0;
+  double totalOut = 0;
+  int totalCostValue = 0;
+  int sellingPrice = 0;
+
+  _InventoryAcc({required this.key, required this.name});
 }
 
 class StoreException implements Exception {

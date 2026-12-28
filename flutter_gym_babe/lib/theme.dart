@@ -101,13 +101,24 @@ String shortTime(String? value) {
 String entryCreatedAt(Map<String, dynamic> entry) =>
     '${entry['created_at'] ?? entry['occurred_at'] ?? ''}';
 
+String formatQty(Object? raw) {
+  final parsed = raw is num ? raw.toDouble() : (double.tryParse('${raw ?? ''}'.replaceAll(',', '.').trim()) ?? 0);
+  final rounded = (parsed * 1000).round() / 1000.0;
+  if (rounded == rounded.roundToDouble()) {
+    return '${rounded.round()}';
+  }
+  return rounded.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
+}
+
 String entryItemSummary(Map<String, dynamic> entry) {
   final items = (entry['items'] as List?) ?? const [];
-  if (items.isEmpty || items.first is! Map) return '';
-  final item = items.first as Map;
-  final name = '${item['item_name'] ?? ''}'.trim();
-  if (name.isEmpty) return '';
-  final qty = double.tryParse('${item['quantity']}') ?? 0;
-  final qtyText = qty == qty.roundToDouble() ? '${qty.round()}' : qty.toStringAsFixed(2);
-  return '$name × $qtyText';
+  if (items.isEmpty) return '';
+  final parts = <String>[];
+  for (final raw in items) {
+    if (raw is! Map) continue;
+    final name = '${raw['item_name'] ?? ''}'.trim();
+    if (name.isEmpty) continue;
+    parts.add('$name × ${formatQty(raw['quantity'])}');
+  }
+  return parts.join(', ');
 }

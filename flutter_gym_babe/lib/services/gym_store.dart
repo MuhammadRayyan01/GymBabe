@@ -41,6 +41,7 @@ class GymStore extends ChangeNotifier {
     for (final c in LocalStore.defaultCategories) Map<String, dynamic>.from(c),
   ];
   List<Map<String, dynamic>> _entries = [];
+  List<InventoryItem> _inventory = const [];
   Set<String> _knownMemberKtps = {};
   Set<String> _pendingSyncIds = {};
   Map<String, dynamic> _monthSummary = _emptySummary();
@@ -67,7 +68,16 @@ class GymStore extends ChangeNotifier {
 
   List<Map<String, dynamic>> get categories => _categories;
   List<Map<String, dynamic>> get entries => _entries;
+  List<InventoryItem> get inventory => _inventory;
   Set<String> get knownMemberKtps => _knownMemberKtps;
+
+  InventoryItem? findInventoryItem(String name) {
+    final key = LocalStore.normalizeItemKey(name);
+    for (final item in _inventory) {
+      if (item.key == key) return item;
+    }
+    return null;
+  }
   Map<String, dynamic> get monthSummary => _monthSummary;
   Map<String, dynamic> get allTimeSummary => _allTimeSummary;
 
@@ -143,6 +153,7 @@ class GymStore extends ChangeNotifier {
       if (ktp.isNotEmpty) ktps.add(ktp);
     }
     _knownMemberKtps = ktps;
+    _inventory = LocalStore.computeInventory(_entries);
 
     final now = DateTime.now();
     _monthSummary = _computeSummary(from: DateTime(now.year, now.month, 1), to: now);

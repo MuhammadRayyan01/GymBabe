@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -46,15 +45,10 @@ class BackupService {
     'Harga/Unit (Rp)',
     'Modal/Unit (Rp)',
     'Laba Kotor (Rp)',
+    'Harga Grosir (Rp)',
   ];
 
   // ---------- Export ----------
-
-  Future<Uint8List> buildJsonBytes() async {
-    final snapshot = await LocalStore.instance.exportSnapshot();
-    final pretty = const JsonEncoder.withIndent('  ').convert(snapshot);
-    return Uint8List.fromList(utf8.encode(pretty));
-  }
 
   Future<Uint8List> buildExcelBytes() async {
     final entries = await LocalStore.instance.entries(all: true);
@@ -69,29 +63,57 @@ class BackupService {
 
     for (final e in entries) {
       final cat = e['category'] as Map?;
-      final items = (e['items'] as List?) ?? const [];
-      final firstItem = items.isNotEmpty && items.first is Map ? items.first as Map : null;
+      final isIncome = e['direction'] == 'income';
+      final items = (e['items'] as List?)?.whereType<Map>().toList() ?? const <Map>[];
 
-      final qty = firstItem != null ? _toDouble(firstItem['quantity']) : 0.0;
-      final unitRev = firstItem != null ? _toInt(firstItem['unit_revenue']) : 0;
-      final unitCost = firstItem != null ? _toInt(firstItem['unit_cost']) : 0;
-      final grossProfit = firstItem != null ? (qty * (unitRev - unitCost)).round() : 0;
+      if (items.isEmpty) {
+        txSheet.appendRow([
+          TextCellValue('${e['id'] ?? ''}'),
+          TextCellValue(isIncome ? 'Pemasukan' : 'Pengeluaran'),
+          TextCellValue('${cat?['name'] ?? ''}'),
+          IntCellValue(_toInt(e['amount'])),
+          TextCellValue(_methodToLabel('${e['payment_method'] ?? 'cash'}')),
+          TextCellValue(_fmtTimestamp('${e['occurred_at'] ?? ''}')),
+          TextCellValue(_fmtTimestamp('${e['created_at'] ?? e['occurred_at'] ?? ''}')),
+          TextCellValue('${e['description'] ?? ''}'),
+          TextCellValue(''),
+          TextCellValue(''),
+          TextCellValue(''),
+          TextCellValue(''),
+          TextCellValue(''),
+          TextCellValue(''),
+        ]);
+      } else {
+        for (final item in items) {
+          final qty = _toDouble(item['quantity']);
+          final unitRev = _toInt(item['unit_revenue']);
+          final unitCost = _toInt(item['unit_cost']);
+          final wholesale = _toInt(item['wholesale_price']);
+          final grossProfit = isIncome ? (qty * (unitRev - unitCost)).round() : 0;
+          final rowAmount = items.length == 1
+              ? _toInt(e['amount'])
+              : (isIncome
+                  ? (qty * unitRev).round()
+                  : (wholesale > 0 ? wholesale : (qty * unitRev).round()));
 
-      txSheet.appendRow([
-        TextCellValue('${e['id'] ?? ''}'),
-        TextCellValue(e['direction'] == 'income' ? 'Pemasukan' : 'Pengeluaran'),
-        TextCellValue('${cat?['name'] ?? ''}'),
-        IntCellValue(_toInt(e['amount'])),
-        TextCellValue(_methodToLabel('${e['payment_method'] ?? 'cash'}')),
-        TextCellValue(_fmtTimestamp('${e['occurred_at'] ?? ''}')),
-        TextCellValue(_fmtTimestamp('${e['created_at'] ?? e['occurred_at'] ?? ''}')),
-        TextCellValue('${e['description'] ?? ''}'),
-        TextCellValue(firstItem != null ? '${firstItem['item_name'] ?? ''}' : ''),
-        firstItem != null ? DoubleCellValue(qty) : TextCellValue(''),
-        firstItem != null ? IntCellValue(unitRev) : TextCellValue(''),
-        firstItem != null ? IntCellValue(unitCost) : TextCellValue(''),
-        firstItem != null ? IntCellValue(grossProfit) : TextCellValue(''),
-      ]);
+          txSheet.appendRow([
+            TextCellValue('${e['id'] ?? ''}'),
+            TextCellValue(isIncome ? 'Pemasukan' : 'Pengeluaran'),
+            TextCellValue('${cat?['name'] ?? ''}'),
+            IntCellValue(rowAmount),
+            TextCellValue(_methodToLabel('${e['payment_method'] ?? 'cash'}')),
+            TextCellValue(_fmtTimestamp('${e['occurred_at'] ?? ''}')),
+            TextCellValue(_fmtTimestamp('${e['created_at'] ?? e['occurred_at'] ?? ''}')),
+            TextCellValue('${e['description'] ?? ''}'),
+            TextCellValue('${item['item_name'] ?? ''}'),
+            DoubleCellValue(qty),
+            IntCellValue(unitRev),
+            IntCellValue(unitCost),
+            IntCellValue(grossProfit),
+            wholesale > 0 ? IntCellValue(wholesale) : TextCellValue(''),
+          ]);
+        }
+      }
     }
 
     final sumSheet = excel['Ringkasan'];
@@ -134,14 +156,6 @@ class BackupService {
     return Uint8List.fromList(encoded);
   }
 
-  Future<String> downloadJsonBackup() async {
-    final bytes = await buildJsonBytes();
-    final filename = 'gymbabe-backup-${_fileStamp()}.json';
-    await saveBytesAsFile(bytes: bytes, filename: filename, mimeType: 'application/json;charset=utf-8');
-    await LocalStore.instance.markBackupNow();
-    return filename;
-  }
-
   Future<String> downloadExcelBackup() async {
     final bytes = await buildExcelBytes();
     final filename = 'gymbabe-laporan-${_fileStamp()}.xlsx';
@@ -156,17 +170,6 @@ class BackupService {
 
   // ---------- Pick & Parse ----------
 
-  Future<ParsedBackup?> pickAndParseJson() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['json'],
-      withData: true,
-    );
-    final bytes = result?.files.single.bytes;
-    if (bytes == null) return null;
-    return parseJsonBackup(bytes);
-  }
-
   Future<ParsedBackup?> pickAndParseExcel() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -176,52 +179,6 @@ class BackupService {
     final bytes = result?.files.single.bytes;
     if (bytes == null) return null;
     return parseExcelBackup(bytes);
-  }
-
-  ParsedBackup parseJsonBackup(Uint8List bytes) {
-    if (bytes.length > _maxFile) {
-      throw const StoreException('File JSON terlalu besar (maks 5 MB).');
-    }
-    dynamic decoded;
-    try {
-      decoded = jsonDecode(utf8.decode(bytes));
-    } catch (_) {
-      throw const StoreException('Format file JSON tidak valid.');
-    }
-
-    if (decoded is Map<String, dynamic>) {
-      final rawEntries = decoded['entries'];
-      if (rawEntries is! List) {
-        throw const StoreException('File backup JSON tidak memiliki daftar transaksi (entries).');
-      }
-      final entries = <Map<String, dynamic>>[
-        for (final item in rawEntries)
-          if (item is Map) Map<String, dynamic>.from(item),
-      ];
-      List<Map<String, dynamic>>? categories;
-      if (decoded['categories'] is List) {
-        categories = [
-          for (final item in (decoded['categories'] as List))
-            if (item is Map) Map<String, dynamic>.from(item),
-        ];
-      }
-      return ParsedBackup(
-        entries: entries,
-        categories: categories,
-        exportedAt: decoded['exported_at']?.toString(),
-        format: 'JSON',
-      );
-    }
-
-    if (decoded is List) {
-      final entries = <Map<String, dynamic>>[
-        for (final item in decoded)
-          if (item is Map) Map<String, dynamic>.from(item),
-      ];
-      return ParsedBackup(entries: entries, format: 'JSON');
-    }
-
-    throw const StoreException('Struktur file backup JSON tidak dikenali.');
   }
 
   ParsedBackup parseExcelBackup(Uint8List bytes) {
@@ -256,8 +213,9 @@ class BackupService {
     final idxKet = colOf(['keterangan', 'description', 'catatan']);
     final idxProduk = colOf(['nama produk', 'produk', 'item_name']);
     final idxQty = colOf(['kuantitas', 'qty', 'quantity']);
-    final idxHarga = colOf(['harga/unit', 'unit_revenue', 'harga']);
+    final idxHarga = colOf(['harga/unit', 'unit_revenue', 'harga satuan', 'harga']);
     final idxModal = colOf(['modal/unit', 'unit_cost', 'modal']);
+    final idxGrosir = colOf(['harga grosir', 'wholesale']);
 
     if (idxJumlah < 0) {
       throw const StoreException('Kolom "Jumlah (Rp)" tidak ditemukan di file Excel.');
@@ -266,6 +224,7 @@ class BackupService {
     String cellAt(List<Data?> row, int idx) => (idx >= 0 && idx < row.length) ? _clean(row[idx]?.value) : '';
 
     final entries = <Map<String, dynamic>>[];
+    final entriesById = <String, Map<String, dynamic>>{};
     for (var i = 1; i < rows.length; i++) {
       final row = rows[i];
       final amount = _toInt(cellAt(row, idxJumlah));
@@ -279,21 +238,32 @@ class BackupService {
       final desc = cellAt(row, idxKet);
       final id = cellAt(row, idxId);
 
-      final items = <Map<String, dynamic>>[];
+      Map<String, dynamic>? itemMap;
       final prodName = cellAt(row, idxProduk);
       final qty = _toDouble(cellAt(row, idxQty));
       if (prodName.isNotEmpty && qty > 0) {
         final unitRev = _toInt(cellAt(row, idxHarga));
         final unitCost = _toInt(cellAt(row, idxModal));
-        items.add({
+        final wholesale = _toInt(cellAt(row, idxGrosir));
+        itemMap = {
           'item_name': prodName,
           'quantity': qty,
           'unit_revenue': unitRev > 0 ? unitRev : (amount / qty).round(),
           'unit_cost': unitCost,
-        });
+          if (wholesale > 0) 'wholesale_price': wholesale,
+        };
       }
 
-      entries.add({
+      if (id.isNotEmpty && entriesById.containsKey(id)) {
+        final existing = entriesById[id]!;
+        existing['amount'] = _toInt(existing['amount']) + amount;
+        if (itemMap != null) {
+          (existing['items'] as List).add(itemMap);
+        }
+        continue;
+      }
+
+      final entry = <String, dynamic>{
         if (id.isNotEmpty) 'id': id,
         'direction': direction,
         'category_name': categoryName,
@@ -303,8 +273,10 @@ class BackupService {
         'created_at': createdAt.toIso8601String(),
         'description': desc.isNotEmpty ? desc : (prodName.isNotEmpty ? prodName : '-'),
         'status': 'posted',
-        'items': items,
-      });
+        'items': <Map<String, dynamic>>[?itemMap],
+      };
+      entries.add(entry);
+      if (id.isNotEmpty) entriesById[id] = entry;
     }
 
     if (entries.isEmpty) {

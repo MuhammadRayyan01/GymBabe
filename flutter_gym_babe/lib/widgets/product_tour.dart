@@ -169,10 +169,9 @@ List<SpotlightStep> get spotlightTutorialSteps => [
       ),
       SpotlightStep(
         section: 'Backup & Data • Export',
-        title: 'Cadangkan Data ke JSON & Excel',
+        title: 'Cadangkan Data ke Excel',
         description: 'Karena data disimpan lokal di perangkat, unduh cadangan secara berkala.',
         capabilities: const [
-          'Download Backup JSON (.json) untuk restore penuh atau pindah perangkat.',
           'Download Laporan Excel (.xlsx) berisi sheet Transaksi & Ringkasan lengkap dengan Waktu Diinput.',
         ],
         icon: Icons.download_outlined,
@@ -183,9 +182,9 @@ List<SpotlightStep> get spotlightTutorialSteps => [
       SpotlightStep(
         section: 'Backup & Data • Import',
         title: 'Pulihkan / Import Data',
-        description: 'Muat kembali data dari file backup JSON atau Excel yang pernah disimpan.',
+        description: 'Muat kembali data dari file Excel yang pernah disimpan.',
         capabilities: const [
-          'Pilih Pulihkan dari JSON (.json) atau Import dari Excel (.xlsx).',
+          'Pilih Import dari Excel (.xlsx).',
           'Tersedia mode Gabungkan (menambah data baru) atau Ganti Semua (replace data lokal).',
         ],
         icon: Icons.upload_file_outlined,
@@ -556,7 +555,7 @@ const List<TourStep> helpGuideSteps = [
     highlights: [
       'Dashboard & Katalog: ringkasan pendapatan, grafik garis, dan tabel transaksi.',
       'Input Data: pencatatan pemasukan dan pengeluaran per kategori.',
-      'Backup & Data: ekspor/impor data ke JSON maupun Excel (.xlsx).',
+      'Backup & Data: ekspor/impor data ke Excel (.xlsx).',
     ],
     icon: Icons.fitness_center,
     accentColor: cPrimary,
@@ -652,9 +651,8 @@ const List<TourStep> helpGuideSteps = [
     description:
         'Lindungi data pembukuan lokal Anda dengan mengunduh cadangan secara berkala.',
     highlights: [
-      'Download Backup JSON (.json) untuk cadangan penuh dan pindah perangkat.',
       'Download Laporan Excel (.xlsx) berisi sheet Transaksi & Ringkasan siap pakai.',
-      'Pulihkan/Import data dari file JSON atau Excel dengan pilihan Gabungkan atau Ganti Semua.',
+      'Pulihkan/Import data dari file Excel dengan pilihan Gabungkan atau Ganti Semua.',
     ],
     icon: Icons.backup_outlined,
     accentColor: cPrimary,

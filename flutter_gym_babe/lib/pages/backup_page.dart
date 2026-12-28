@@ -19,19 +19,6 @@ class _BackupPageState extends State<BackupPage> {
   final _store = GymStore.instance;
   bool _busy = false;
 
-  Future<void> _exportJson() async {
-    setState(() => _busy = true);
-    try {
-      final filename = await BackupService.instance.downloadJsonBackup();
-      await _store.refreshFromLocal(alsoSyncCloud: false);
-      _snack('Backup JSON diunduh: $filename');
-    } catch (e) {
-      _snack('Gagal export JSON: $e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _exportExcel() async {
     setState(() => _busy = true);
     try {
@@ -45,12 +32,10 @@ class _BackupPageState extends State<BackupPage> {
     }
   }
 
-  Future<void> _importBackup({required bool isExcel}) async {
+  Future<void> _importExcel() async {
     setState(() => _busy = true);
     try {
-      final parsed = isExcel
-          ? await BackupService.instance.pickAndParseExcel()
-          : await BackupService.instance.pickAndParseJson();
+      final parsed = await BackupService.instance.pickAndParseExcel();
       if (parsed == null || !mounted) return;
 
       final replace = await _askImportMode(parsed);
@@ -364,7 +349,7 @@ class _BackupPageState extends State<BackupPage> {
               Expanded(
                 child: Text(
                   _store.lastBackupAt == null
-                      ? 'Kamu memiliki ${_store.entries.length} transaksi yang belum pernah di-backup. Hubungkan Supabase Cloud atau unduh backup JSON/Excel.'
+                      ? 'Kamu memiliki ${_store.entries.length} transaksi yang belum pernah di-backup. Hubungkan Supabase Cloud atau unduh laporan Excel.'
                       : 'Backup terakhir sudah lebih dari 7 hari (${shortDateTime(_store.lastBackupAt)}). Disarankan unduh backup terbaru.',
                   style: const TextStyle(fontSize: 12.5, color: cOfflineFg),
                 ),
@@ -498,24 +483,11 @@ class _BackupPageState extends State<BackupPage> {
             ),
             const SizedBox(height: 14),
             FilledButton.icon(
-              onPressed: _busy ? null : _exportJson,
-              icon: const Icon(Icons.data_object, size: 18),
-              label: const Text('Download Backup JSON (.json)'),
+              onPressed: _busy ? null : _exportExcel,
+              icon: const Icon(Icons.table_chart_outlined, size: 18),
+              label: const Text('Download Laporan Excel (.xlsx)'),
               style: FilledButton.styleFrom(
                 backgroundColor: cPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text('Paling akurat untuk restore penuh atau pindah perangkat.', style: TextStyle(fontSize: 11.5, color: cSub)),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _exportExcel,
-              icon: const Icon(Icons.table_chart_outlined, color: cTertiary, size: 18),
-              label: const Text('Download Laporan Excel (.xlsx)'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: cText,
-                side: const BorderSide(color: cTertiary),
                 padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
               ),
             ),
@@ -546,22 +518,11 @@ class _BackupPageState extends State<BackupPage> {
             ),
             const SizedBox(height: 14),
             FilledButton.icon(
-              onPressed: _busy ? null : () => _importBackup(isExcel: false),
-              icon: const Icon(Icons.restore, size: 18),
-              label: const Text('Pulihkan dari JSON (.json)'),
+              onPressed: _busy ? null : _importExcel,
+              icon: const Icon(Icons.file_open_outlined, size: 18),
+              label: const Text('Import dari Excel (.xlsx)'),
               style: FilledButton.styleFrom(
                 backgroundColor: cTertiary,
-                padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
-              ),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : () => _importBackup(isExcel: true),
-              icon: const Icon(Icons.file_open_outlined, color: cPrimary, size: 18),
-              label: const Text('Import dari Excel (.xlsx)'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: cText,
-                side: const BorderSide(color: cPrimary),
                 padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
               ),
             ),
