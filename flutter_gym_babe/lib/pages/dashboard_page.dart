@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../services/gym_store.dart';
+import '../services/local_store.dart';
 import '../theme.dart';
 import '../widgets/entry_detail_dialog.dart';
 import '../widgets/product_tour.dart';
@@ -398,6 +399,10 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                     const SizedBox(height: 14),
 
+                    // Stok & Harga Barang tersedia (tepat di bawah KPI strip)
+                    _inventoryOverviewCard(isDesktopPos: isDesktopPos),
+                    const SizedBox(height: 14),
+
                     // Primary Data Panel: Dense POS Data Table on Desktop/Tablet, Mobile Cards on <768px
                     KeyedSubtree(
                       key: widget.tourKeys?.table,
@@ -461,6 +466,202 @@ class _DashboardPageState extends State<DashboardPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: cLine)),
         child: child,
       );
+
+  /// Compact top card showing available inventory items, unit selling prices, and remaining quantities.
+  Widget _inventoryOverviewCard({required bool isDesktopPos}) {
+    final allItems = _store.inventory;
+    final query = _store.quickSearch.trim().toLowerCase();
+    final items = query.isEmpty
+        ? allItems
+        : allItems.where((item) => item.name.toLowerCase().contains(query)).toList();
+
+    return _card(
+      Padding(
+        padding: EdgeInsets.all(isDesktopPos ? 14 : 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.inventory_2_outlined, size: 17, color: cPrimary),
+                    const SizedBox(width: 7),
+                    Text('Stok & Harga Barang Tersedia', style: headline(15)),
+                  ],
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE3EDE5),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: cPrimary.withAlpha(60)),
+                      ),
+                      child: Text(
+                        '${allItems.length} jenis barang',
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (allItems.isEmpty)
+              const Text(
+                'Belum ada data persediaan barang. Catat Pengeluaran → Persediaan untuk menampilkan daftar harga & stok di sini.',
+                style: TextStyle(fontSize: 12, color: cSub),
+              )
+            else if (items.isEmpty)
+              Text(
+                'Tidak ada barang yang cocok dengan pencarian "${_store.quickSearch.trim()}".',
+                style: const TextStyle(fontSize: 12, color: cSub),
+              )
+            else
+              Container(
+                decoration: BoxDecoration(
+                  color: cBg,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: cLine),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      color: _cStrip,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      child: const Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'BARANG',
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: .7, color: cText),
+                            ),
+                          ),
+                          SizedBox(width: 8),
+                          SizedBox(
+                            width: 100,
+                            child: Text(
+                              'HARGA',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: .7, color: cText),
+                            ),
+                          ),
+                          SizedBox(width: 12),
+                          SizedBox(
+                            width: 84,
+                            child: Text(
+                              'QUANTITY',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: .7, color: cText),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1, color: cLine),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 260),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: items.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1, color: cLine),
+                        itemBuilder: (context, index) => _inventoryTableRow(items[index]),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _inventoryTableRow(InventoryItem item) {
+    final outOfStock = item.isOutOfStock;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: outOfStock ? cSub : cText,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                if (outOfStock)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF6E3DF),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: cExpense.withAlpha(90)),
+                    ),
+                    child: const Text(
+                      'Habis',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: cExpense),
+                    ),
+                  )
+                else
+                  Text(
+                    'Stok: ${formatQty(item.stock)}',
+                    style: const TextStyle(fontSize: 11, color: cSub),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 100,
+            child: Text(
+              money(item.sellingPrice),
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: outOfStock ? cSub : cText,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 84,
+            child: Text(
+              outOfStock ? '0' : formatQty(item.stock),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: outOfStock ? cExpense : cText,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// Dense single-row POS KPI card for wide desktop screens.
   Widget _denseKpiCard(_Sec s) => _card(
@@ -1301,7 +1502,7 @@ class _DashboardPageState extends State<DashboardPage> {
           borderRadius: BorderRadius.circular(20),
         ),
         child: Text(
-          income ? 'Masuk' : 'Keluar',
+          income ? 'Pemasukan' : 'Pengeluaran',
           style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: income ? cPrimary : cExpense),
         ),
       );
